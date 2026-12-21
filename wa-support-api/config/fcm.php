@@ -12,17 +12,21 @@ $resolved = null;
 
 if ($envHint) {
     $p = trim($envHint);
+    $isAbsolute = str_starts_with($p, '/') || (bool) preg_match('#^[A-Za-z]:[\\\\/]#', $p);
 
+    // Prefer absolute candidates so PHP-FPM (different CWD) still finds the file.
     $candidates = array_unique(array_filter([
-        $p,
-        base_path($p),
-        base_path(ltrim($p, '/')),
+        $isAbsolute ? $p : null,
+        ! $isAbsolute ? base_path($p) : null,
+        ! $isAbsolute ? base_path(ltrim($p, '/\\')) : null,
         (str_ends_with($p, '.json')) ? storage_path('app/firebase/' . basename($p)) : null,
         (str_ends_with($p, '.json')) ? base_path('storage/app/firebase/' . basename($p)) : null,
+        // Last resort: relative path only when it already points at a readable file.
+        ! $isAbsolute ? $p : null,
     ]));
 
     foreach ($candidates as $candidate) {
-        if (is_string($candidate) && $candidate !== '' && file_exists($candidate) && is_readable($candidate)) {
+        if (is_string($candidate) && $candidate !== '' && is_file($candidate) && is_readable($candidate)) {
             $resolved = $candidate;
             break;
         }

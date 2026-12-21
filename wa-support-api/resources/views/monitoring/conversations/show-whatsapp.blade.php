@@ -13,28 +13,53 @@
                     </div>
                 @endif
                 @if(auth()->user()->isAdmin() && $isAdminOnlyPhone)
-                    <span class="inline-flex mt-2 pcv-badge pcv-badge-admin"><i class="fas fa-shield-halved text-[10px]" aria-hidden="true"></i> {{ __('Admin-only conversation — hidden from agents') }}</span>
+                    <span class="inline-flex mt-2 pcv-badge pcv-badge-admin"><i class="fas fa-shield-halved text-[10px]" aria-hidden="true"></i> {{ __('Admin-only conversation — hidden from staff') }}</span>
                 @endif
             </div>
             <p class="text-sm text-slate-600 shrink-0">
                 @if($session['active'])
                     <span class="text-emerald-700 font-semibold">{{ __('24h session active') }}</span>
                 @else
-                    <span class="text-amber-700 font-semibold">{{ __('Session inactive — use templates only') }}</span>
+                    <span class="text-amber-700 font-semibold">{{ __('You can message & attach now — delivered via business template') }}</span>
                 @endif
             </p>
         </div>
     </x-slot>
 
-    <div class="py-2" x-data="{ auto: true }" x-init="setInterval(() => { if (auto) window.location.reload(); }, 10000)">
+    <div
+        class="py-2"
+        x-data="{
+            auto: true,
+            busy: false,
+            markBusy() { this.busy = true; },
+            markIdle() {
+                // Delay so clicking Transfer (focus leaves textarea → button) does not resume refresh mid-submit.
+                clearTimeout(this._idleTimer);
+                this._idleTimer = setTimeout(() => {
+                    if (!this.$el.querySelector('form[data-transfer-form] :focus')) {
+                        this.busy = false;
+                    }
+                }, 800);
+            }
+        }"
+        x-init="setInterval(() => { if (auto && !busy) window.location.reload(); }, 20000)"
+        @focusin="markBusy()"
+        @focusout="markIdle()"
+        @transfer-busy.window="busy = true; auto = false"
+    >
         <div class="max-w-6xl mx-auto">
             @if (session('status'))
                 <div class="p-4 rounded-lg border border-green-200 bg-green-50 text-green-800 text-sm">{{ session('status') }}</div>
             @endif
+            @if ($errors->any())
+                <div class="p-4 rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm">
+                    {{ $errors->first() }}
+                </div>
+            @endif
 
             @if(auth()->user()->isAdmin() && $isAdminOnlyPhone)
                 <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-                    {{ __('This number is on the restricted list. Agents cannot see this thread in inbox or via API.') }}
+                    {{ __('This number is on the restricted list. Regular staff cannot see this thread — administrators only.') }}
                     <a href="{{ route('settings.admin-phones') }}" class="font-semibold text-[#427431] hover:underline ml-1">{{ __('Edit list') }}</a>
                 </div>
             @endif
@@ -68,9 +93,9 @@
                             <div class="flex items-center gap-2 text-sm text-gray-500">
                                 <label class="inline-flex items-center gap-2">
                                     <input type="checkbox" x-model="auto" checked class="rounded border-gray-300">
-                                    {{ __('Auto-refresh every 10s') }}
+                                    {{ __('Auto-refresh every 20s') }}
                                 </label>
-                                <button type="button" @click="window.location.reload()" class="text-indigo-600 hover:underline">{{ __('Refresh now') }}</button>
+                                <button type="button" @click="if (!busy) window.location.reload()" class="text-indigo-600 hover:underline">{{ __('Refresh now') }}</button>
                             </div>
                         </div>
 
@@ -94,6 +119,9 @@
                                                 @elseif(in_array($m->message_type, ['video','document']) && $m->media_path)
                                                     <a href="{{ Storage::disk($m->media_disk)->url($m->media_path) }}" class="underline mb-2 block" target="_blank">{{ $m->file_name ?: __('Download') }}</a>
                                                 @endif
+                                                @if($m->sender_type === 'agent' && !empty($m->agent_name))
+                                                    <p class="text-[11px] font-semibold mb-1 {{ $m->sender_type === 'agent' ? 'text-indigo-100' : 'text-gray-500' }}">{{ $m->agent_name }}</p>
+                                                @endif
                                                 @if($m->content)
                                                     <p class="text-sm whitespace-pre-wrap">{{ $m->content }}</p>
                                                 @endif
@@ -101,7 +129,7 @@
                                                     <p class="text-xs opacity-90 mt-1">{{ __('Template') }}: {{ $m->template_name }} ({{ $m->template_language }})</p>
                                                 @endif
                                                 <p class="text-xs mt-1 {{ $m->sender_type === 'agent' ? 'text-indigo-200' : 'text-gray-400' }}">
-                                                    {{ $m->created_at->format('Y-m-d H:i') }} · {{ $m->sender_type }}
+                                                    {{ $m->created_at->format('Y-m-d H:i') }} · {{ $m->sender_type }}@if($m->sender_type === 'agent' && !empty($m->agent_name)) · {{ $m->agent_name }}@endif
                                                 </p>
                                             </div>
                                         </div>
@@ -111,9 +139,21 @@
                         </div>
 
                         <!-- Message Input Area -->
-                        @if($session['active'])
-                            <div class="bg-white border-t border-gray-200 p-4">
-                                <h3 class="font-medium text-gray-900 mb-4">{{ __('Send message') }}</h3>
+                        @if(!($canReply ?? true))
+                            <div class="bg-slate-50 border-t border-gray-200 p-4">
+                                <p class="text-sm text-slate-700">{{ __('This chat was transferred to another staff member. Only that staff member or an administrator can reply.') }}</p>
+                                @if($conversation->transfer_reason)
+                                    <p class="mt-2 text-xs text-slate-600"><span class="font-semibold">{{ __('Reason') }}:</span> {{ $conversation->transfer_reason }}</p>
+                                @endif
+                            </div>
+                        @else
+                            <div class="bg-white border-t border-gray-200 p-4 space-y-4">
+                                @if(!($session['active'] ?? false))
+                                    <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+                                        {{ __('Start chatting normally — type a message or attach a file. Delivery uses your approved WhatsApp business templates automatically (no template name needed).') }}
+                                    </div>
+                                @endif
+                                <h3 class="font-medium text-gray-900">{{ __('Send message') }}</h3>
                                 <form method="POST" action="{{ route('conversations.send-text', $conversation) }}" class="space-y-3">
                                     @csrf
                                     <div class="flex gap-3">
@@ -137,49 +177,130 @@
                                     <x-input-error :messages="$errors->get('media')" />
                                 </form>
                             </div>
-                        @else
-                            <div class="bg-amber-50 border border-amber-200 rounded-lg p-4">
-                                <p class="text-sm text-amber-900 mb-3">{{ __('Outside of 24-hour window you can only send approved WhatsApp template messages.') }}</p>
-                                <form method="POST" action="{{ route('conversations.send-template', $conversation) }}" class="flex flex-wrap gap-3 items-end">
-                                    @csrf
-                                    <div>
-                                        <label class="text-xs font-medium text-gray-700">{{ __('Template name') }}</label>
-                                        <input type="text" name="template_name" value="{{ old('template_name') }}" required class="mt-1 rounded-md border-gray-300 shadow-sm text-sm">
-                                    </div>
-                                    <div>
-                                        <label class="text-xs font-medium text-gray-700">{{ __('Language') }}</label>
-                                        <input type="text" name="template_language" value="{{ old('template_language', 'en') }}" required class="mt-1 rounded-md border-gray-300 shadow-sm text-sm w-24">
-                                    </div>
-                                    <x-primary-button type="submit">{{ __('Send template') }}</x-primary-button>
-                                </form>
-                                <x-input-error :messages="$errors->get('template')" />
-                            </div>
                         @endif
                     </div>
                 </div>
 
                 <!-- Side Panel -->
                 <div class="lg:col-span-1 space-y-4">
-                    <!-- Assignment Panel -->
-                    @if(auth()->user()->isAdmin())
-                        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
-                            <h3 class="font-medium text-gray-900 mb-3">{{ __('Assign Agent') }}</h3>
-                            <form method="POST" action="{{ route('conversations.assign', $conversation) }}" class="space-y-3">
-                                @csrf
-                                @method('PATCH')
-                                <div>
-                                    <label class="block text-sm font-medium text-gray-700">{{ __('Assign to agent') }}</label>
-                                    <select name="assigned_to" class="mt-1 w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
-                                        <option value="">{{ __('Unassigned') }}</option>
-                                        @foreach ($agents as $a)
-                                            <option value="{{ $a->id }}" @selected($conversation->assigned_to == $a->id)>{{ $a->name }}</option>
-                                        @endforeach
-                                    </select>
+                    <!-- Transfer Chat Panel -->
+                    <div
+                        class="bg-white rounded-lg shadow-sm border border-gray-200 p-4"
+                        x-data="{
+                            q: '',
+                            open: false,
+                            submitting: false,
+                            selected: @js(old('assigned_to', $conversation->assigned_to ? (string) $conversation->assigned_to : '')),
+                            label: @js($conversation->assignedAgent?->name
+                                ? ($conversation->assignedAgent->name.($conversation->assignedAgent->mis_role ? ' ('.$conversation->assignedAgent->mis_role.')' : ''))
+                                : __('Unassigned (all staff)')),
+                            staff: @js($agents->map(fn ($a) => [
+                                'id' => (string) $a->id,
+                                'name' => $a->name,
+                                'role' => $a->mis_role ?: 'staff',
+                                'label' => $a->name.($a->mis_role ? ' ('.$a->mis_role.')' : ''),
+                            ])->values()),
+                            get filtered() {
+                                const needle = (this.q || '').toLowerCase().trim();
+                                if (!needle) return this.staff;
+                                return this.staff.filter(s =>
+                                    (s.name + ' ' + s.role + ' ' + s.label).toLowerCase().includes(needle)
+                                );
+                            },
+                            pick(id, label) {
+                                this.selected = id === null || id === undefined ? '' : String(id);
+                                this.label = label;
+                                this.open = false;
+                                this.q = '';
+                            }
+                        }"
+                    >
+                        <h3 class="font-medium text-gray-900 mb-3">{{ __('Transfer Chat') }}</h3>
+                        <p class="text-xs text-slate-500 mb-3">{{ __('Search HQ staff, pick who should handle this chat, add a reason, then tap Transfer Chat. Auto-refresh pauses while you work here.') }}</p>
+                        <form
+                            method="POST"
+                            action="{{ route('conversations.assign', $conversation) }}"
+                            class="space-y-3"
+                            data-transfer-form
+                            @submit="
+                                $dispatch('transfer-busy');
+                                if (selected && !(document.getElementById('transfer_reason')?.value || '').trim()) {
+                                    $event.preventDefault();
+                                    alert(@js(__('Please enter a transfer reason.')));
+                                    return;
+                                }
+                                submitting = true;
+                            "
+                        >
+                            @csrf
+                            @method('PATCH')
+                            <input type="hidden" name="assigned_to" x-model="selected">
+                            <x-input-error :messages="$errors->get('assigned_to')" class="mt-0" />
+                            <div class="relative">
+                                <label class="block text-sm font-medium text-gray-700">{{ __('Transfer to') }}</label>
+                                <button
+                                    type="button"
+                                    @click="open = !open"
+                                    class="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-left text-sm shadow-sm focus:border-[#427431] focus:ring-[#427431] flex items-center justify-between gap-2"
+                                >
+                                    <span class="truncate" x-text="label"></span>
+                                    <i class="fas fa-search text-[#427431]"></i>
+                                </button>
+                                <div
+                                    x-show="open"
+                                    x-cloak
+                                    @click.outside="open = false"
+                                    class="absolute z-40 mt-1 w-full rounded-lg border border-slate-200 bg-white shadow-lg overflow-hidden"
+                                >
+                                    <div class="p-2 border-b border-slate-100">
+                                        <input
+                                            type="search"
+                                            x-model="q"
+                                            x-ref="transferSearch"
+                                            x-init="$watch('open', v => { if (v) $nextTick(() => $refs.transferSearch.focus()) })"
+                                            placeholder="{{ __('Search by name or role…') }}"
+                                            class="w-full rounded-md border-gray-300 text-sm focus:border-[#427431] focus:ring-[#427431]"
+                                            autocomplete="off"
+                                        >
+                                    </div>
+                                    <ul class="max-h-56 overflow-y-auto text-sm">
+                                        <li>
+                                            <button type="button" class="w-full text-left px-3 py-2 hover:bg-emerald-50" @click="pick('', '{{ __('Unassigned (all staff)') }}')">
+                                                {{ __('Unassigned (all staff)') }}
+                                            </button>
+                                        </li>
+                                        <template x-for="s in filtered" :key="s.id">
+                                            <li>
+                                                <button type="button" class="w-full text-left px-3 py-2 hover:bg-emerald-50" @click="pick(s.id, s.label)">
+                                                    <span class="font-medium" x-text="s.name"></span>
+                                                    <span class="text-slate-500" x-text="' (' + s.role + ')'"></span>
+                                                </button>
+                                            </li>
+                                        </template>
+                                        <li x-show="filtered.length === 0" class="px-3 py-3 text-slate-500">{{ __('No matching staff') }}</li>
+                                    </ul>
                                 </div>
-                                <x-primary-button type="submit">{{ __('Save Assignment') }}</x-primary-button>
-                            </form>
-                        </div>
-                    @endif
+                            </div>
+                            <div>
+                                <label for="transfer_reason" class="block text-sm font-medium text-gray-700">{{ __('Reason') }}</label>
+                                <textarea
+                                    id="transfer_reason"
+                                    name="transfer_reason"
+                                    rows="3"
+                                    maxlength="500"
+                                    class="mt-1 w-full rounded-md border-gray-300 shadow-sm text-sm focus:border-[#427431] focus:ring-[#427431]"
+                                    placeholder="{{ __('Why are you transferring this chat?') }}"
+                                >{{ old('transfer_reason', $conversation->transfer_reason) }}</textarea>
+                                <x-input-error :messages="$errors->get('transfer_reason')" />
+                            </div>
+                            <button
+                                type="submit"
+                                class="inline-flex w-full items-center justify-center rounded-md bg-[#427431] px-4 py-2.5 text-sm font-bold uppercase tracking-wide text-white shadow-sm hover:bg-[#365f28] disabled:opacity-60"
+                                :disabled="submitting"
+                                x-text="submitting ? @js(__('Transferring…')) : @js(__('Transfer Chat'))"
+                            ></button>
+                        </form>
+                    </div>
 
                     <!-- Conversation Info -->
                     <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
@@ -200,9 +321,15 @@
                                 </div>
                             @endif
                             @if($conversation->assignedAgent)
-                                <div class="flex justify-between">
-                                    <span class="text-gray-600">{{ __('Assigned to') }}:</span>
-                                    <span class="font-medium">{{ $conversation->assignedAgent->name }}</span>
+                                <div class="flex justify-between gap-2">
+                                    <span class="text-gray-600 shrink-0">{{ __('Transferred to') }}:</span>
+                                    <span class="font-medium text-right">{{ $conversation->assignedAgent->name }}</span>
+                                </div>
+                            @endif
+                            @if($conversation->transfer_reason)
+                                <div class="rounded-md bg-indigo-50 border border-indigo-100 px-2 py-2 text-xs text-indigo-900">
+                                    <span class="font-semibold">{{ __('Transfer reason') }}:</span>
+                                    {{ $conversation->transfer_reason }}
                                 </div>
                             @endif
                             @if($conversation->is_emergency)

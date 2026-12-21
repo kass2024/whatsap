@@ -2,25 +2,26 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\MisStaffDirectoryService;
 use Illuminate\Http\JsonResponse;
 
 class AgentController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(MisStaffDirectoryService $directory): JsonResponse
     {
-        $rows = User::query()
-            ->whereIn('role', [UserRole::Agent, UserRole::Admin])
-            ->orderBy('name')
-            ->get(['id', 'name', 'email', 'role']);
+        $rows = $directory->transferCandidates();
 
         $data = $rows->map(fn (User $u) => [
             'id' => $u->id,
             'name' => $u->name,
             'email' => $u->email,
-            'role' => $u->role->value,
+            'role' => $u->role instanceof \BackedEnum ? $u->role->value : (string) $u->role,
+            'mis_admin_id' => $u->mis_admin_id,
+            'mis_role' => $u->mis_role,
+            'phone' => $u->phone,
+            'is_superadmin' => $u->isMisSuperadmin(),
         ]);
 
         return response()->json(['data' => $data]);

@@ -17,8 +17,28 @@
 
 .pcv-app-shell {
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+  overflow: hidden;
   background: #f1f5f9;
+}
+
+.pcv-sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.pcv-sidebar-backdrop.is-visible {
+  display: block;
+}
+
+body.pcv-nav-open {
+  overflow: hidden;
 }
 
 /* Sidebar */
@@ -32,6 +52,7 @@
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   z-index: 50;
   border-right: 1px solid rgba(255, 255, 255, 0.06);
 }
@@ -39,6 +60,24 @@
 .pcv-sidebar-brand {
   padding: 1.25rem 1.25rem 1rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.pcv-sidebar-close {
+  display: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .pcv-sidebar-brand a {
@@ -142,19 +181,38 @@
 .pcv-main-wrap {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .pcv-topbar {
   background: #fff;
   border-bottom: 1px solid var(--pcv-border);
-  padding: 1rem 1.5rem;
+  padding: 0.85rem 1.25rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
+  gap: 0.75rem;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  z-index: 20;
+}
+
+.pcv-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.pcv-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
 }
 
 .pcv-topbar h1 {
@@ -172,23 +230,181 @@
 
 .pcv-content {
   flex: 1;
-  padding: 1.25rem 1.5rem 2rem;
+  min-height: 0;
+  padding: 1rem 1.25rem 1.25rem;
+  padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Inbox: fill remaining viewport; chat list scrolls; Add stays visible */
+.pcv-content:has(.inbox-page) {
+  overflow: hidden;
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+.inbox-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 80rem;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.inbox-page .inbox-flash {
+  flex-shrink: 0;
+}
+
+.inbox-page .inbox-toolbar {
+  flex-shrink: 0;
+}
+
+.inbox-page .inbox-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+@media (min-width: 1024px) {
+  .inbox-page .inbox-grid {
+    grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr);
+  }
+}
+
+.inbox-page .inbox-chats-card {
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--pcv-border);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+
+.inbox-page .inbox-chats-head {
+  flex-shrink: 0;
+}
+
+.inbox-page .inbox-chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  max-height: none;
+  padding-bottom: 4.5rem; /* room for mobile Add FAB */
+}
+
+@media (min-width: 1024px) {
+  .inbox-page .inbox-chat-scroll {
+    padding-bottom: 0.5rem;
+  }
+}
+
+.inbox-page .inbox-preview-card {
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--pcv-border);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+
+.inbox-page .inbox-pager {
+  flex-shrink: 0;
+}
+
+.inbox-add-fab {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right, 0px));
+  bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 3.25rem;
+  padding: 0 1.15rem;
+  border-radius: 999px;
+  background: #427431;
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.95rem;
+  box-shadow: 0 10px 28px rgba(30, 61, 24, 0.35);
+  border: 0;
+  cursor: pointer;
+}
+
+.inbox-add-fab:hover {
+  background: #365f28;
+}
+
+.inbox-add-fab:active {
+  transform: scale(0.98);
+}
+
+@media (min-width: 1024px) {
+  .inbox-add-fab {
+    display: none;
+  }
 }
 
 @media (max-width: 1023px) {
   .pcv-sidebar {
     position: fixed;
     left: 0;
-    transform: translateX(-100%);
-    transition: transform 0.2s ease;
+    top: 0;
+    bottom: 0;
+    width: min(18rem, 86vw);
+    transform: translateX(-105%);
+    transition: transform 0.22s ease;
+    padding-top: env(safe-area-inset-top, 0px);
   }
   .pcv-sidebar.is-open {
     transform: translateX(0);
     box-shadow: 8px 0 32px rgba(0, 0, 0, 0.35);
   }
+  .pcv-sidebar-close {
+    display: inline-flex;
+  }
   .pcv-main-wrap {
     width: 100%;
+  }
+  .pcv-topbar {
+    padding: 0.65rem 0.85rem;
+    padding-top: calc(0.65rem + env(safe-area-inset-top, 0px));
+  }
+  .pcv-content {
+    padding: 0.75rem 0.75rem 1rem;
+  }
+  .pcv-nav a {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .pcv-topbar h1 {
+    font-size: 1.05rem;
+  }
+  .pcv-kpi-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.65rem;
+  }
+  .pcv-kpi {
+    padding: 0.9rem;
+  }
+  .pcv-kpi-value {
+    font-size: 1.35rem;
   }
 }
 
@@ -287,17 +503,27 @@
 
 .pcv-mobile-nav-btn {
   display: none;
-  padding: 0.5rem 0.75rem;
-  border-radius: 8px;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border-radius: 12px;
   border: 1px solid var(--pcv-border);
   background: #fff;
   cursor: pointer;
-  font-size: 1rem;
+  font-size: 1.1rem;
+  color: #0f172a;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pcv-mobile-nav-btn:active {
+  background: #f1f5f9;
 }
 
 @media (max-width: 1023px) {
   .pcv-mobile-nav-btn {
     display: inline-flex;
-    align-items: center;
   }
 }

@@ -38,8 +38,11 @@ class FcmService
                 'android' => [
                     'priority' => 'HIGH',
                     'notification' => [
-                        'channel_id' => 'wa_support_alerts',
+                        'channel_id' => 'wa_support_alerts_v2',
                         'sound' => 'default',
+                        'default_vibrate_timings' => true,
+                        'notification_priority' => 'PRIORITY_HIGH',
+                        'default_sound' => true,
                     ],
                 ],
                 'apns' => [
@@ -113,15 +116,46 @@ class FcmService
     {
         $path = config('fcm.service_account_path');
 
-        // fallback (in case config cache breaks)
+        // fallback (in case config cache breaks / path not resolved at boot)
         if (!$path) {
-            $envPath = $_ENV['FCM_SERVICE_ACCOUNT_PATH'] ?? null;
-            if ($envPath) {
-                $path = base_path($envPath);
+            $envPath = trim((string) ($_ENV['FCM_SERVICE_ACCOUNT_PATH']
+                ?? $_SERVER['FCM_SERVICE_ACCOUNT_PATH']
+                ?? env('FCM_SERVICE_ACCOUNT_PATH')
+                ?? ''));
+
+            if ($envPath !== '') {
+                $candidates = array_unique(array_filter([
+                    // Absolute paths must be used as-is (never base_path them).
+                    str_starts_with($envPath, '/') || preg_match('#^[A-Za-z]:[\\\\/]#', $envPath) ? $envPath : null,
+                    base_path($envPath),
+                    base_path(ltrim($envPath, '/\\')),
+                    storage_path('app/firebase/' . basename($envPath)),
+                ]));
+
+                foreach ($candidates as $candidate) {
+                    if (is_string($candidate) && $candidate !== '' && is_file($candidate) && is_readable($candidate)) {
+                        $path = $candidate;
+                        break;
+                    }
+                }
             }
         }
 
-        return is_string($path) ? trim($path) : null;
+        if (! is_string($path) || trim($path) === '') {
+            return null;
+        }
+
+        $path = trim($path);
+
+        // Normalize relative config values to an absolute path for PHP-FPM.
+        if (! str_starts_with($path, '/') && ! preg_match('#^[A-Za-z]:[\\\\/]#', $path)) {
+            $absolute = base_path($path);
+            if (is_file($absolute)) {
+                return $absolute;
+            }
+        }
+
+        return $path;
     }
 
     protected function isValidConfig(?string $projectId, ?string $path): bool

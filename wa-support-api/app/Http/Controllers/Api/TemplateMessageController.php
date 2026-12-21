@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Services\WhatsAppCloudService;
+use App\Support\AgentMessageAttribution;
 use Illuminate\Http\Client\RequestException;
 
 class TemplateMessageController extends Controller
@@ -27,7 +28,7 @@ class TemplateMessageController extends Controller
             'components' => ['nullable', 'array'],
         ]);
 
-        $message = Message::query()->create([
+        $message = Message::query()->create(array_merge([
             'conversation_id' => $conversation->id,
             'sender_type' => 'agent',
             'message_type' => 'template',
@@ -36,7 +37,7 @@ class TemplateMessageController extends Controller
             'template_language' => $data['language'],
             'template_components' => $data['components'] ?? [],
             'status' => 'pending',
-        ]);
+        ], AgentMessageAttribution::attrs($request->user())));
 
         try {
             $resp = $this->whatsapp->sendTemplate(
@@ -79,6 +80,6 @@ class TemplateMessageController extends Controller
 
     protected function authorizeView(\Illuminate\Http\Request $request, Conversation $conversation): void
     {
-        $this->authorizeConversationAccess($request->user(), $conversation);
+        $this->authorizeApiConversationAccess($request->user(), $conversation);
     }
 }

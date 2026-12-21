@@ -35,4 +35,24 @@ return [
         ],
     ],
 
+    /*
+    | HQ MIS staff auth bridge (cPanel admins table).
+    | Same email/username + password as mis.visaconsultantcanada.com admin login.
+    */
+    'mis_staff_auth' => [
+        'url' => env('MIS_STAFF_AUTH_URL', 'https://mis.visaconsultantcanada.com/api/staff_wa_auth.php'),
+        'token' => env('MIS_STAFF_AUTH_TOKEN', ''),
+    ],
+
+    'mis_staff_list' => [
+        'url' => env('MIS_STAFF_LIST_URL', 'https://mis.visaconsultantcanada.com/api/staff_wa_list.php'),
+    ],
+
+    'mis_staff_transfer_notify' => [
+        'url' => env(
+            'MIS_STAFF_TRANSFER_NOTIFY_URL',
+            'https://mis.visaconsultantcanada.com/api/staff_wa_transfer_notify.php'
+        ),
+    ],
+
 ];

@@ -21,6 +21,9 @@ class User extends Authenticatable
         'password',
         'role',
         'fcm_token',
+        'mis_admin_id',
+        'mis_role',
+        'phone',
     ];
 
     protected $hidden = [
@@ -32,11 +35,54 @@ class User extends Authenticatable
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
         'role' => UserRole::class,
+        'mis_admin_id' => 'integer',
     ];
 
     public function isAdmin(): bool
     {
         return $this->role === UserRole::Admin;
+    }
+
+    /**
+     * MIS HQ superadmin (or director/secretary) — can access transferred chats.
+     */
+    public function isMisSuperadmin(): bool
+    {
+        $role = $this->normalizedMisRole();
+
+        return in_array($role, ['superadmin', 'director', 'secretary'], true);
+    }
+
+    /**
+     * Exact MIS superadmin only (archive / unarchive on web).
+     */
+    public function isExactMisSuperadmin(): bool
+    {
+        return $this->normalizedMisRole() === 'superadmin';
+    }
+
+    /**
+     * Archive / restore chats: MIS superadmin only.
+     */
+    public function canArchiveConversations(): bool
+    {
+        return $this->isExactMisSuperadmin();
+    }
+
+    /**
+     * All chats: WA admin or MIS HQ leadership.
+     * Other staff only see chats assigned to them.
+     */
+    public function canAccessTransferredChats(): bool
+    {
+        return $this->isAdmin() || $this->isMisSuperadmin();
+    }
+
+    protected function normalizedMisRole(): string
+    {
+        $role = strtolower(trim((string) ($this->mis_role ?? '')));
+
+        return preg_replace('/[\s_\-]+/u', '', $role) ?? $role;
     }
 
     public function assignedConversations(): HasMany

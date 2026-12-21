@@ -33,9 +33,20 @@ class MonitoringController extends Controller
         protected LiveChatService $liveChat
     ) {}
 
+    /**
+     * Smart link target: https://whatsapp.parrotcanada.site/c/{id}
+     * Opens the conversation on web after login; Android App Links open the mobile app.
+     */
+    public function deepLink(Conversation $conversation): RedirectResponse
+    {
+        $this->authorizeConversationAccess(auth()->user(), $conversation);
+
+        return redirect()->route('conversations.show', $conversation);
+    }
+
     public function dashboard(): View
     {
-        $q = $this->visibleConversationsQuery();
+        $q = $this->activeConversationsQuery();
         $total = (clone $q)->count();
         $unreadSum = (clone $q)->sum('unread_count');
         $openCount = (clone $q)->where('status', 'open')->count();
@@ -44,7 +55,11 @@ class MonitoringController extends Controller
             ->limit(8)
             ->get();
 
-        $messagesToday = Message::query()->whereDate('created_at', today())->count();
+        $visibleIds = (clone $q)->select('conversations.id');
+        $messagesToday = Message::query()
+            ->whereDate('created_at', today())
+            ->whereIn('conversation_id', $visibleIds)
+            ->count();
         $restrictedConversationsCount = 0;
         if (auth()->user()->isAdmin()) {
             $restricted = $this->adminOnlyPhones->restrictedPhoneList();
@@ -66,43 +81,38 @@ class MonitoringController extends Controller
         ]);
     }
 
-    public function index(): View
+    public function index(): View|RedirectResponse
     {
-        // Debug: Try multiple approaches to get conversations
-        \Log::info('=== CONVERSATION LOADING DEBUG START ===');
-        
-        // Method 1: Direct Conversation query
-        $directConversations = \App\Models\Conversation::all();
-        \Log::info('Direct query count: ' . $directConversations->count());
-        
-        // Method 2: With relationships
-        $withRelations = \App\Models\Conversation::with('assignedAgent')->get();
-        \Log::info('With relations count: ' . $withRelations->count());
-        
-        // Method 3: Paginated query (what we need)
-        $paginatedConversations = \App\Models\Conversation::with('assignedAgent:id,name,email')
+        $showArchived = request()->boolean('archived');
+        if ($showArchived && ! auth()->user()->canArchiveConversations()) {
+            return redirect()->route('conversations.index');
+        }
+
+        $conversations = $this->visibleConversationsQuery()
+            ->when(
+                $showArchived,
+                fn ($q) => $q->where('status', 'archived'),
+                fn ($q) => $q->where(function ($w) {
+                    $w->whereNull('status')->orWhere('status', '!=', 'archived');
+                })
+            )
+            ->with('assignedAgent:id,name,email')
             ->orderByDesc('last_message_at')
             ->orderByDesc('updated_at')
-            ->paginate(25);
-        \Log::info('Paginated count: ' . $paginatedConversations->count());
-        \Log::info('Paginated total: ' . $paginatedConversations->total());
-        
-        // Use the paginated version
-        $conversations = $paginatedConversations;
+            ->get();
 
-        // Add emergency properties to each conversation
-        $conversations->getCollection()->each(function ($conversation) {
+        $conversations->each(function ($conversation) {
             $conversation->is_emergency = false;
             $conversation->emergency_priority = 'normal';
             $conversation->emergency_reason = '';
             $conversation->detected_keywords = [];
             $conversation->language_detected = 'unknown';
-            
-            // Simple keyword detection for now (remove API calls for debugging)
+
             if ($conversation->last_message_preview) {
-                $conversation->is_emergency = $this->simpleKeywordDetection($conversation->last_message_preview);
-                $conversation->emergency_priority = $conversation->is_emergency ? 'high' : 'normal';
-                $conversation->emergency_reason = $conversation->is_emergency ? 'Keyword match' : '';
+                $analysis = \App\Support\EmergencyKeywords::analyze($conversation->last_message_preview);
+                $conversation->is_emergency = $analysis['is_emergency'];
+                $conversation->emergency_priority = $analysis['priority'];
+                $conversation->emergency_reason = $analysis['reason'];
             }
         });
 
@@ -113,21 +123,37 @@ class MonitoringController extends Controller
             }
         }
 
-        // Sort conversations: emergency first, then by last message time
-        $sortedConversations = $conversations->getCollection()->sortByDesc(function ($conversation) {
-            return [
-                $conversation->is_emergency ? 1 : 0,
-                $conversation->last_message_at?->timestamp ?? 0
-            ];
-        })->values();
+        return view('monitoring.conversations.index-final', compact('conversations', 'restrictedSet', 'showArchived'));
+    }
 
-        // Rebuild paginator with sorted items
-        $conversations->setCollection($sortedConversations);
+    public function archive(Conversation $conversation): RedirectResponse
+    {
+        $user = auth()->user();
+        if (! $user->canArchiveConversations()) {
+            abort(403, __('Only a superadmin can archive chats.'));
+        }
+        $this->authorizeConversationAccess($user, $conversation);
+        $conversation->status = 'archived';
+        $conversation->save();
 
-        \Log::info('Final conversations count: ' . $conversations->count());
-        \Log::info('=== CONVERSATION LOADING DEBUG END ===');
+        return redirect()
+            ->route('conversations.index')
+            ->with('status', __('Chat archived.'));
+    }
 
-        return view('monitoring.conversations.index-final', compact('conversations', 'restrictedSet'));
+    public function unarchive(Conversation $conversation): RedirectResponse
+    {
+        $user = auth()->user();
+        if (! $user->canArchiveConversations()) {
+            abort(403, __('Only a superadmin can restore archived chats.'));
+        }
+        $this->authorizeConversationAccess($user, $conversation);
+        $conversation->status = 'open';
+        $conversation->save();
+
+        return redirect()
+            ->route('conversations.index', ['archived' => 1])
+            ->with('status', __('Chat restored to inbox.'));
     }
 
     /**
@@ -206,8 +232,11 @@ class MonitoringController extends Controller
             ->orderBy('id')
             ->paginate(100);
 
+        $conversation->load(['assignedAgent', 'transferredByUser']);
+
         $session = $this->sessions->status($conversation);
-        $agents = User::query()->where('role', UserRole::Agent)->orderBy('name')->get(['id', 'name', 'email']);
+        $agents = app(\App\Services\MisStaffDirectoryService::class)->transferCandidates();
+        $canReply = $this->userCanReplyToConversation(auth()->user(), $conversation);
 
         // Analyze for emergency detection
         if ($conversation->last_message_preview) {
@@ -230,6 +259,8 @@ class MonitoringController extends Controller
             'messages' => $messages,
             'session' => $session,
             'agents' => $agents,
+            'canReply' => $canReply,
+            'smartTemplates' => app(\App\Services\SmartTemplateService::class)->catalog(),
             'isAdminOnlyPhone' => $this->adminOnlyPhones->isRestricted($conversation->phone),
         ]);
     }
@@ -239,96 +270,41 @@ class MonitoringController extends Controller
         $this->authorizeConversationAccess(auth()->user(), $conversation);
         $data = $request->validate(['text' => ['required', 'string', 'max:4096']]);
 
-        if (! $this->sessions->canSendFreeform($conversation)) {
-            return back()->withErrors(['text' => __('Session expired. Use a template message.')]);
-        }
-
-        $message = Message::query()->create([
-            'conversation_id' => $conversation->id,
-            'sender_type' => 'agent',
-            'message_type' => 'text',
-            'content' => $data['text'],
-            'status' => 'pending',
-        ]);
-
         try {
-            $resp = $this->whatsapp->sendText($conversation->phone, $data['text']);
-            $waId = $resp['messages'][0]['id'] ?? null;
-            $message->update([
-                'wa_message_id' => is_string($waId) ? $waId : null,
-                'status' => 'sent',
-            ]);
+            app(\App\Services\OutboundMessageService::class)
+                ->sendText($conversation, auth()->user(), $data['text']);
         } catch (RequestException $e) {
-            $message->update(['status' => 'failed']);
-
             return back()->withErrors(['text' => __('WhatsApp send failed.')]);
+        } catch (\RuntimeException|\InvalidArgumentException $e) {
+            return back()->withErrors(['text' => $e->getMessage()]);
         }
 
-        $conversation->update([
-            'last_message_at' => now(),
-            'last_message_preview' => mb_substr($data['text'], 0, 500),
-        ]);
-
-        return back();
+        return back()->with('status', __('Message sent.'));
     }
 
     public function sendMedia(Request $request, Conversation $conversation): RedirectResponse
     {
         $this->authorizeConversationAccess(auth()->user(), $conversation);
 
-        if (! $this->sessions->canSendFreeform($conversation)) {
-            return back()->withErrors(['media' => __('Session expired.')]);
-        }
-
         $data = $request->validate([
             'file' => ['required', 'file', 'max:25600'],
             'caption' => ['nullable', 'string', 'max:1024'],
         ]);
 
-        $uploaded = $data['file'];
-        $mime = $uploaded->getMimeType() ?? 'application/octet-stream';
-        $disk = config('whatsapp.media_disk');
-        $dir = trim(config('whatsapp.media_directory'), '/').'/out';
-        $path = $uploaded->store($dir, $disk);
-        $messageType = $this->guessMessageType($mime);
-
-        $message = Message::query()->create([
-            'conversation_id' => $conversation->id,
-            'sender_type' => 'agent',
-            'message_type' => $messageType,
-            'content' => $data['caption'] ?? null,
-            'media_disk' => $disk,
-            'media_path' => $path,
-            'mime_type' => $mime,
-            'file_name' => $uploaded->getClientOriginalName(),
-            'status' => 'pending',
-        ]);
-
         try {
-            $resp = $this->whatsapp->sendMediaFromStorage(
-                $conversation->phone,
-                $disk,
-                $path,
+            app(\App\Services\OutboundMessageService::class)->sendMedia(
+                $conversation,
+                auth()->user(),
+                $data['file'],
                 $data['caption'] ?? null
             );
-            $waId = $resp['messages'][0]['id'] ?? null;
-            $message->update([
-                'wa_message_id' => is_string($waId) ? $waId : null,
-                'status' => 'sent',
-            ]);
         } catch (RequestException $e) {
-            $message->update(['status' => 'failed']);
-
             return back()->withErrors(['media' => __('WhatsApp media send failed.')]);
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['media' => $e->getMessage()]);
         }
 
-        $preview = '['.strtoupper($messageType).'] '.($data['caption'] ?? '');
-        $conversation->update([
-            'last_message_at' => now(),
-            'last_message_preview' => mb_substr($preview, 0, 500),
-        ]);
-
-        return back();
+        return back()->with('status', __('File sent.'));
     }
 
     public function sendTemplate(Request $request, Conversation $conversation): RedirectResponse
@@ -339,7 +315,7 @@ class MonitoringController extends Controller
             'template_language' => ['required', 'string', 'max:16'],
         ]);
 
-        $message = Message::query()->create([
+        $message = Message::query()->create(array_merge([
             'conversation_id' => $conversation->id,
             'sender_type' => 'agent',
             'message_type' => 'template',
@@ -348,7 +324,7 @@ class MonitoringController extends Controller
             'template_language' => $data['template_language'],
             'template_components' => [],
             'status' => 'pending',
-        ]);
+        ], \App\Support\AgentMessageAttribution::attrs(auth()->user())));
 
         try {
             $resp = $this->whatsapp->sendTemplate(
@@ -373,28 +349,208 @@ class MonitoringController extends Controller
             'last_message_preview' => '[Template] '.$data['template_name'],
         ]);
 
-        return back();
+        return back()->with('status', __('Template sent.'));
+    }
+
+    public function sendSmartTemplate(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $this->authorizeConversationAccess(auth()->user(), $conversation);
+        $data = $request->validate([
+            'key' => ['required', 'string', 'max:64'],
+        ]);
+
+        $resolved = app(\App\Services\SmartTemplateService::class)
+            ->resolve($data['key'], $conversation, auth()->user());
+        if ($resolved === null) {
+            return back()->withErrors(['template' => __('Unknown smart template.')]);
+        }
+
+        $message = Message::query()->create(array_merge([
+            'conversation_id' => $conversation->id,
+            'sender_type' => 'agent',
+            'message_type' => 'template',
+            'content' => $resolved['name'],
+            'template_name' => $resolved['name'],
+            'template_language' => $resolved['language'],
+            'template_components' => $resolved['components'],
+            'status' => 'pending',
+        ], \App\Support\AgentMessageAttribution::attrs(auth()->user())));
+
+        try {
+            $resp = $this->whatsapp->sendTemplate(
+                $conversation->phone,
+                $resolved['name'],
+                $resolved['language'],
+                $resolved['components']
+            );
+            $waId = $resp['messages'][0]['id'] ?? null;
+            $message->update([
+                'wa_message_id' => is_string($waId) ? $waId : null,
+                'status' => 'sent',
+            ]);
+        } catch (RequestException $e) {
+            $message->update(['status' => 'failed']);
+
+            return back()->withErrors([
+                'template' => __('Smart template send failed. Confirm Meta template pcvc_staff_followup is approved.'),
+            ]);
+        }
+
+        $conversation->update([
+            'last_message_at' => now(),
+            'last_message_preview' => '[Template] '.$resolved['name'],
+        ]);
+
+        return back()->with('status', __('Staff follow-up template sent.'));
+    }
+
+    public function sendDocumentTemplate(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $this->authorizeConversationAccess(auth()->user(), $conversation);
+
+        $data = $request->validate([
+            'file' => ['required', 'file', 'max:25600'],
+            'key' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $key = $data['key'] ?? 'document_share';
+        $uploaded = $data['file'];
+        $mime = $uploaded->getMimeType() ?? 'application/octet-stream';
+        $disk = config('whatsapp.media_disk');
+        $dir = trim(config('whatsapp.media_directory'), '/').'/out';
+        $path = $uploaded->store($dir, $disk);
+        $full = \Illuminate\Support\Facades\Storage::disk($disk)->path($path);
+        $filename = $uploaded->getClientOriginalName() ?: basename($path);
+
+        try {
+            $mediaId = $this->whatsapp->uploadMediaFile($full, $mime);
+        } catch (\Throwable $e) {
+            return back()->withErrors(['template' => __('Failed to upload document to WhatsApp.')]);
+        }
+
+        $smart = app(\App\Services\SmartTemplateService::class);
+        $resolved = $smart->resolve($key, $conversation, auth()->user(), $mediaId, $filename);
+        if ($resolved === null) {
+            $smart->ensureDocumentShareTemplateOnMeta();
+
+            return back()->withErrors([
+                'template' => __('Document template is not ready. Approve Meta template pcvc_document_share (DOCUMENT header).'),
+            ]);
+        }
+
+        $message = Message::query()->create(array_merge([
+            'conversation_id' => $conversation->id,
+            'sender_type' => 'agent',
+            'message_type' => 'template',
+            'content' => $resolved['name'],
+            'template_name' => $resolved['name'],
+            'template_language' => $resolved['language'],
+            'template_components' => $resolved['components'],
+            'media_disk' => $disk,
+            'media_path' => $path,
+            'mime_type' => $mime,
+            'file_name' => $filename,
+            'status' => 'pending',
+        ], \App\Support\AgentMessageAttribution::attrs(auth()->user())));
+
+        try {
+            $resp = $this->whatsapp->sendTemplate(
+                $conversation->phone,
+                $resolved['name'],
+                $resolved['language'],
+                $resolved['components']
+            );
+            $waId = $resp['messages'][0]['id'] ?? null;
+            $message->update([
+                'wa_message_id' => is_string($waId) ? $waId : null,
+                'status' => 'sent',
+            ]);
+        } catch (RequestException $e) {
+            $message->update(['status' => 'failed']);
+
+            return back()->withErrors([
+                'template' => __('Document template send failed. Confirm Meta template pcvc_document_share is APPROVED.'),
+            ]);
+        }
+
+        $conversation->update([
+            'last_message_at' => now(),
+            'last_message_preview' => '[Document] '.$filename,
+        ]);
+
+        return back()->with('status', __('Document template sent.'));
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'phone' => ['required', 'string', 'min:8', 'max:32'],
+            'customer_name' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $phone = \App\Support\Phone::normalize($data['phone']);
+        if ($phone === '' || strlen($phone) < 8) {
+            return back()->withErrors(['phone' => __('Enter a valid phone number with country code.')])->withInput();
+        }
+
+        $user = auth()->user();
+        if (! $user->isAdmin() && ! $user->isMisSuperadmin() && $this->adminOnlyPhones->isRestricted($phone)) {
+            return back()->withErrors(['phone' => __('This number is restricted to administrators only.')])->withInput();
+        }
+
+        $conversation = Conversation::query()->where('phone', $phone)->first();
+        $created = false;
+
+        if (! $conversation) {
+            $conversation = Conversation::query()->create([
+                'phone' => $phone,
+                'customer_name' => $data['customer_name'] ?? null,
+                'status' => 'open',
+                'assigned_to' => $user->canAccessTransferredChats() ? null : $user->id,
+            ]);
+            $created = true;
+        }
+
+        if (! $created && ! $this->userCanViewConversation($user, $conversation)) {
+            return back()->withErrors(['phone' => __('This chat is not assigned to you.')])->withInput();
+        }
+
+        if (! empty($data['customer_name'])) {
+            $conversation->customer_name = $data['customer_name'];
+            $conversation->save();
+        }
+
+        return redirect()
+            ->route('conversations.show', $conversation)
+            ->with('status', __('Contact ready. You can start messaging.'));
     }
 
     public function assign(Request $request, Conversation $conversation): RedirectResponse
     {
-        abort_unless(auth()->user()->role === UserRole::Admin, 403);
+        $this->authorizeConversationAccess(auth()->user(), $conversation);
 
         $data = $request->validate([
-            'assigned_to' => ['nullable', 'exists:users,id'],
+            'assigned_to' => ['nullable', 'integer', 'exists:users,id'],
+            'transfer_reason' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $conversation->assigned_to = $data['assigned_to'];
-        $conversation->save();
+        $assignedTo = array_key_exists('assigned_to', $data) && $data['assigned_to'] !== null && $data['assigned_to'] !== ''
+            ? (int) $data['assigned_to']
+            : null;
 
-        if ($data['assigned_to']) {
-            $agent = User::query()->find($data['assigned_to']);
-            if ($agent) {
-                $this->notifier->notifyConversationAssigned($conversation, $agent);
-            }
-        }
+        app(\App\Services\ConversationTransferService::class)->transfer(
+            $conversation,
+            $assignedTo,
+            auth()->user(),
+            $data['transfer_reason'] ?? null
+        );
 
-        return back()->with('status', __('Assignment updated.'));
+        // Explicit redirect (not back()) so a mid-submit auto-refresh cannot drop the result.
+        return redirect()
+            ->route('conversations.show', $conversation)
+            ->with('status', $assignedTo
+                ? __('Chat transferred. The agent was notified by email and WhatsApp.')
+                : __('Chat is unassigned. Only administrators can see it until it is assigned.'));
     }
 
     protected function guessMessageType(string $mime): string
@@ -411,10 +567,13 @@ class MonitoringController extends Controller
     {
         $user = auth()->user();
         $q = Conversation::query();
-        if ($user->role === UserRole::Agent) {
-            $q->where(function ($w) use ($user) {
-                $w->where('assigned_to', $user->id)->orWhereNull('assigned_to');
-            });
+
+        // Admins see every chat. Other staff see only chats assigned to them.
+        if (! $user->canAccessTransferredChats()) {
+            $q->where('assigned_to', $user->id);
+        }
+
+        if (! $user->isAdmin() && ! $user->isMisSuperadmin()) {
             $restricted = $this->adminOnlyPhones->restrictedPhoneList();
             if ($restricted !== []) {
                 $q->whereNotIn('phone', $restricted);
@@ -422,5 +581,13 @@ class MonitoringController extends Controller
         }
 
         return $q;
+    }
+
+    /** Active (non-archived) chats for dashboard KPIs. */
+    protected function activeConversationsQuery(): Builder
+    {
+        return $this->visibleConversationsQuery()->where(function ($w) {
+            $w->whereNull('status')->orWhere('status', '!=', 'archived');
+        });
     }
 }

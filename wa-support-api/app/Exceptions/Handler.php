@@ -3,6 +3,10 @@
 namespace App\Exceptions;
 
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Http\Request;
+use Illuminate\Session\TokenMismatchException;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 class Handler extends ExceptionHandler
@@ -25,6 +29,50 @@ class Handler extends ExceptionHandler
     {
         $this->reportable(function (Throwable $e) {
             //
+        });
+
+        $this->renderable(function (TokenMismatchException $e, Request $request) {
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'message' => 'Page expired. Refresh and try again.',
+                ], 419);
+            }
+
+            return redirect()
+                ->to('/login')
+                ->with('status', 'Your login session expired. Please sign in again.');
+        });
+
+        // Mobile / API clients: always return a short message — never a debug stack dump.
+        $this->renderable(function (Throwable $e, Request $request) {
+            if (! $request->expectsJson() && ! $request->is('api/*')) {
+                return null;
+            }
+
+            if ($e instanceof ValidationException) {
+                return null; // Laravel already returns {message, errors}
+            }
+
+            if ($e instanceof HttpExceptionInterface) {
+                $status = $e->getStatusCode();
+                $message = trim((string) $e->getMessage());
+                if ($message === '') {
+                    $message = match ($status) {
+                        401 => 'Please sign in again.',
+                        403 => 'You do not have access to this chat.',
+                        404 => 'Not found.',
+                        429 => 'Too many requests. Try again shortly.',
+                        default => 'Request failed.',
+                    };
+                }
+
+                return response()->json(['message' => $message], $status);
+            }
+
+            // Unexpected errors: never leak stack traces to the app.
+            return response()->json([
+                'message' => 'Something went wrong. Please try again.',
+            ], 500);
         });
     }
 }

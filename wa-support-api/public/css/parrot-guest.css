@@ -451,6 +451,63 @@ body.parrot-welcome {
   }
 }
 
+.parrot-welcome-inner--login-only {
+  max-width: 640px;
+}
+
+.parrot-welcome-hero--login-only {
+  grid-template-columns: 1fr !important;
+  min-height: auto;
+}
+
+.parrot-welcome-logo {
+  width: 112px;
+  height: 112px;
+  border-radius: 9999px;
+  overflow: hidden;
+  margin: 0 auto 20px;
+  border: 3px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
+  position: relative;
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.parrot-welcome-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.parrot-welcome-eyebrow {
+  position: relative;
+  z-index: 1;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.78);
+  margin-bottom: 10px !important;
+}
+
+.parrot-welcome-hero--login-only .parrot-welcome-brand {
+  text-align: center;
+  align-items: center;
+  padding: 52px 36px 48px;
+}
+
+.parrot-welcome-hero--login-only .parrot-welcome-brand h1,
+.parrot-welcome-hero--login-only .parrot-welcome-brand p {
+  max-width: 34rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.parrot-welcome-hero--login-only .parrot-welcome-actions {
+  justify-content: center;
+}
+
 .parrot-welcome-brand {
   background: linear-gradient(165deg, var(--pcv-green) 0%, var(--pcv-green-deep) 100%);
   color: #fff;

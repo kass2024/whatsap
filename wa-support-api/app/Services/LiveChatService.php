@@ -48,9 +48,15 @@ class LiveChatService
                       ->orWhere('phone', 'LIKE', "%{$searchTerm}%");
             });
 
-        // Apply user access restrictions
-        if (!auth()->user()->isAdmin()) {
-            $query->where('user_id', $userId);
+        $user = auth()->user();
+        // Admins see every chat. Other staff see only chats assigned to them.
+        if (! $user->canAccessTransferredChats()) {
+            $query->where('assigned_to', $user->id);
+
+            $restricted = app(AdminOnlyPhoneService::class)->restrictedPhoneList();
+            if ($restricted !== []) {
+                $query->whereNotIn('phone', $restricted);
+            }
         }
 
         return $query->with(['assignedAgent:id,name'])

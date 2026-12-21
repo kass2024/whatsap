@@ -11,6 +11,8 @@ class Message extends Model
     protected $fillable = [
         'conversation_id',
         'sender_type',
+        'agent_user_id',
+        'agent_name',
         'message_type',
         'content',
         'media_disk',
@@ -39,6 +41,11 @@ class Message extends Model
     public function conversation(): BelongsTo
     {
         return $this->belongsTo(Conversation::class);
+    }
+
+    public function agent(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'agent_user_id');
     }
 
     public function mediaUrl(): ?string

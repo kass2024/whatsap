@@ -4,14 +4,15 @@
 
     <x-auth-session-status class="mb-4" :status="session('status')" />
 
-    <form method="POST" action="{{ route('login') }}" id="loginForm" autocomplete="off">
+    <form method="POST" action="{{ url('/login') }}" id="loginForm" autocomplete="on" novalidate>
         @csrf
 
         <div class="parrot-form-group">
-            <label for="email">{{ __('Email address') }}</label>
+            <label for="email">{{ __('Email or username') }}</label>
             <div class="parrot-input-shell">
-                <input id="email" type="email" name="email" value="{{ old('email') }}" required autofocus
-                    autocomplete="username" placeholder="{{ __('you@company.com') }}">
+                <input id="email" type="text" name="email" value="{{ old('email') }}" required autofocus
+                    autocomplete="username" inputmode="text" spellcheck="false"
+                    placeholder="{{ __('HQ email or username') }}">
             </div>
             @error('email')
                 <p class="mt-2 text-sm" style="color:var(--pcv-danger)">{{ $message }}</p>
@@ -48,7 +49,7 @@
     </form>
 
     <div class="parrot-footer-note">
-        {{ __('Secure access for agents and administrators') }} · © {{ date('Y') }} {{ config('app.name') }}
+        {{ __('Secure access for staff and administrators') }} · © {{ date('Y') }} {{ config('app.name') }}
     </div>
 
     <script>
@@ -66,8 +67,18 @@
                 passwordIcon.classList.toggle('fa-eye-slash', isPw);
             });
             if (form && submitBtn) {
-                form.addEventListener('submit', function () { submitBtn.disabled = true; });
+                form.addEventListener('submit', function () {
+                    submitBtn.disabled = true;
+                    // Re-enable if the browser keeps the page (bfcache / soft fail).
+                    setTimeout(function () { submitBtn.disabled = false; }, 8000);
+                });
             }
+            // Stale CSRF after back-forward cache → force a fresh login page.
+            window.addEventListener('pageshow', function (ev) {
+                if (ev.persisted) {
+                    window.location.reload();
+                }
+            });
         })();
     </script>
 </x-guest-layout>

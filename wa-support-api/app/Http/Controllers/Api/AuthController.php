@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\MisStaffAuthService;
+use App\Services\MisStaffUserProvisioner;
 use BackedEnum;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -22,34 +24,42 @@ class AuthController extends Controller
         return (string) $role;
     }
 
-    public function login(Request $request)
-    {
+    public function login(
+        Request $request,
+        MisStaffAuthService $misAuth,
+        MisStaffUserProvisioner $provisioner
+    ) {
         $data = $request->validate([
-            'email' => ['required', 'email'],
+            // Accept MIS username or email (field name kept as "email" for the mobile app).
+            'email' => ['required', 'string', 'max:190'],
             'password' => ['required', 'string'],
             'device_name' => ['nullable', 'string', 'max:255'],
         ]);
 
-        /** @var User|null $user */
-        $user = User::query()->where('email', $data['email'])->first();
+        $login = trim($data['email']);
+        $password = $data['password'];
 
-        if (! $user || ! Hash::check($data['password'], $user->password)) {
-            throw ValidationException::withMessages([
-                'email' => __('auth.failed'),
-            ]);
+        // 1) HQ MIS admins table is the source of truth (username or email).
+        $mis = $misAuth->attempt($login, $password);
+        if (! empty($mis['ok'])) {
+            $user = $provisioner->provision($mis['staff'], $password);
+        } else {
+            // 2) Fallback: local WA-only accounts (seeded agents, etc.).
+            /** @var User|null $user */
+            $user = User::query()->where('email', $login)->first();
+            if (! $user || ! Hash::check($password, $user->password)) {
+                throw ValidationException::withMessages([
+                    'email' => __('auth.failed'),
+                ]);
+            }
         }
 
-        $name = $data['device_name'] ?? 'mobile';
-        $token = $user->createToken($name)->plainTextToken;
+        $device = $data['device_name'] ?? 'mobile';
+        $token = $user->createToken($device)->plainTextToken;
 
         return response()->json([
             'token' => $token,
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => self::roleForJson($user),
-            ],
+            'user' => self::userPayload($user),
         ]);
     }
 
@@ -62,13 +72,23 @@ class AuthController extends Controller
 
     public function me(Request $request)
     {
-        $user = $request->user();
+        return response()->json(self::userPayload($request->user()));
+    }
 
-        return response()->json([
+    /**
+     * @return array<string,mixed>
+     */
+    private static function userPayload(User $user): array
+    {
+        return [
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
             'role' => self::roleForJson($user),
-        ]);
+            'mis_role' => $user->mis_role,
+            'mis_admin_id' => $user->mis_admin_id,
+            'is_superadmin' => $user->isMisSuperadmin(),
+            'can_access_transferred' => $user->canAccessTransferredChats(),
+        ];
     }
 }

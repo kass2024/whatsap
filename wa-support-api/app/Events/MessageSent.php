@@ -3,6 +3,7 @@
 namespace App\Events;
 
 use App\Models\Message;
+use App\Support\AgentMessageAttribution;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
@@ -44,17 +45,21 @@ class MessageSent implements ShouldBroadcastNow
      */
     public function broadcastWith(): array
     {
+        $m = $this->message;
+
         return [
-            'id' => $this->message->id,
-            'conversation_id' => $this->message->conversation_id,
-            'sender_type' => $this->message->sender_type,
-            'message_type' => $this->message->message_type,
-            'content' => $this->message->content,
-            'media_url' => $this->message->media_url,
-            'mime_type' => $this->message->mime_type,
-            'file_name' => $this->message->file_name,
-            'status' => $this->message->status,
-            'created_at' => optional($this->message->created_at)->toIso8601String(),
+            'id' => $m->id,
+            'conversation_id' => $m->conversation_id,
+            'sender_type' => $m->sender_type,
+            'message_type' => $m->message_type,
+            'content' => AgentMessageAttribution::displayContent($m->content, $m->sender_type, $m->agent_name),
+            'agent_name' => $m->agent_name,
+            'agent_user_id' => $m->agent_user_id,
+            'media_url' => $m->media_url,
+            'mime_type' => $m->mime_type,
+            'file_name' => $m->file_name,
+            'status' => $m->status,
+            'created_at' => optional($m->created_at)->toIso8601String(),
         ];
     }
 }

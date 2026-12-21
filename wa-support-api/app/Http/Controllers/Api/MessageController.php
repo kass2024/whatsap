@@ -6,12 +6,12 @@ use App\Http\Controllers\Concerns\AuthorizesConversationAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
-use App\Services\WhatsAppCloudService;
+use App\Services\OutboundMessageService;
 use App\Services\WhatsAppSessionService;
-use Illuminate\Http\Request;
+use App\Support\AgentMessageAttribution;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
-use App\Events\MessageSent;
 
 class MessageController extends Controller
 {
@@ -19,7 +19,7 @@ class MessageController extends Controller
 
     public function __construct(
         protected WhatsAppSessionService $sessions,
-        protected WhatsAppCloudService $whatsapp
+        protected OutboundMessageService $outbound
     ) {}
 
     public function index(Request $request, Conversation $conversation)
@@ -67,161 +67,70 @@ class MessageController extends Controller
             'text' => ['required', 'string', 'max:4096'],
         ]);
 
-        if (! $this->sessions->canSendFreeform($conversation)) {
-            return response()->json([
-                'message' => 'Session expired or not started. Use a WhatsApp template message.',
-                'session' => $this->sessions->status($conversation),
-            ], 422);
-        }
-
-        $message = Message::query()->create([
-            'conversation_id' => $conversation->id,
-            'sender_type' => 'agent',
-            'message_type' => 'text',
-            'content' => $data['text'],
-            'status' => 'pending',
-        ]);
-
-        \Log::info('Broadcasting message', $message->fresh()->toArray());
-        broadcast(new MessageSent($message->fresh()));
-
         try {
-            $resp = $this->whatsapp->sendText($conversation->phone, $data['text']);
-            $waId = $this->extractWaMessageId($resp);
-
-            $message->update([
-                'wa_message_id' => $waId,
-                'status' => 'sent',
-            ]);
-
-            \Log::info('Message updated', $message->fresh()->toArray());
-            broadcast(new MessageSent($message->fresh()));
-
+            $result = $this->outbound->sendText($conversation, $request->user(), $data['text']);
         } catch (RequestException $e) {
-            $message->update(['status' => 'failed']);
-
-            \Log::info('Message updated', $message->fresh()->toArray());
-            broadcast(new MessageSent($message->fresh()));
-
             return response()->json([
                 'message' => 'WhatsApp send failed.',
                 'detail' => $e->response?->json() ?? $e->getMessage(),
             ], 502);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'session' => $this->sessions->status($conversation),
+            ], 422);
         }
 
-        $this->touchConversationPreview($conversation, $data['text']);
-
-        return response()->json($this->transformMessage($message->fresh()), 201);
+        return response()->json($this->transformMessage($result['message']), 201);
     }
 
     public function sendMedia(Request $request, Conversation $conversation)
     {
         $this->authorizeView($request, $conversation);
 
-        if (! $this->sessions->canSendFreeform($conversation)) {
-            return response()->json([
-                'message' => 'Session expired. Use a template message.',
-                'session' => $this->sessions->status($conversation),
-            ], 422);
-        }
-
         $data = $request->validate([
             'file' => ['required', 'file', 'max:25600'],
             'caption' => ['nullable', 'string', 'max:1024'],
         ]);
 
-        $uploaded = $data['file'];
-        $mime = $uploaded->getMimeType() ?? 'application/octet-stream';
-        $disk = config('whatsapp.media_disk');
-        $dir = trim(config('whatsapp.media_directory'), '/').'/out';
-        $path = $uploaded->store($dir, $disk);
-
-        $messageType = $this->guessMessageType($mime);
-
-        $message = Message::query()->create([
-            'conversation_id' => $conversation->id,
-            'sender_type' => 'agent',
-            'message_type' => $messageType,
-            'content' => $data['caption'] ?? null,
-            'media_disk' => $disk,
-            'media_path' => $path,
-            'mime_type' => $mime,
-            'file_name' => $uploaded->getClientOriginalName(),
-            'status' => 'pending',
-        ]);
-
-        \Log::info('Broadcasting message', $message->fresh()->toArray());
-        broadcast(new MessageSent($message->fresh()));
-
         try {
-            $resp = $this->whatsapp->sendMediaFromStorage(
-                $conversation->phone,
-                $disk,
-                $path,
+            $result = $this->outbound->sendMedia(
+                $conversation,
+                $request->user(),
+                $data['file'],
                 $data['caption'] ?? null
             );
-
-            $waId = $this->extractWaMessageId($resp);
-
-            $message->update([
-                'wa_message_id' => $waId,
-                'status' => 'sent',
-            ]);
-
-            \Log::info('Message updated', $message->fresh()->toArray());
-            broadcast(new MessageSent($message->fresh()));
-
         } catch (RequestException $e) {
-            $message->update(['status' => 'failed']);
-
-            \Log::info('Message updated', $message->fresh()->toArray());
-            broadcast(new MessageSent($message->fresh()));
-
             return response()->json([
                 'message' => 'WhatsApp media send failed.',
                 'detail' => $e->response?->json() ?? $e->getMessage(),
             ], 502);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'session' => $this->sessions->status($conversation),
+            ], 422);
         }
 
-        $preview = '['.strtoupper($messageType).'] '.($data['caption'] ?? '');
-        $this->touchConversationPreview($conversation, $preview);
-
-        return response()->json($this->transformMessage($message->fresh()), 201);
-    }
-
-    protected function guessMessageType(string $mime): string
-    {
-        return match (true) {
-            str_starts_with($mime, 'image/') => 'image',
-            str_starts_with($mime, 'audio/') => 'audio',
-            str_starts_with($mime, 'video/') => 'video',
-            default => 'document',
-        };
-    }
-
-    protected function extractWaMessageId(array $resp): ?string
-    {
-        $messages = $resp['messages'] ?? [];
-        return $messages[0]['id'] ?? null;
-    }
-
-    protected function touchConversationPreview(Conversation $conversation, string $preview): void
-    {
-        $conversation->last_message_at = now();
-        $conversation->last_message_preview = mb_substr($preview, 0, 500);
-        $conversation->save();
+        return response()->json($this->transformMessage($result['message']), 201);
     }
 
     protected function transformMessage(Message $m): array
     {
         $mediaUrl = $this->absolutePublicMediaUrl($m->media_disk, $m->media_path);
+        $agentName = $m->agent_name;
 
         return [
             'id' => $m->id,
             'conversation_id' => $m->conversation_id,
             'sender_type' => $m->sender_type,
             'message_type' => $m->message_type,
-            'content' => $m->content,
+            // Prefix MIS staff name into content so existing apps show who replied (no app rebuild).
+            'content' => AgentMessageAttribution::displayContent($m->content, $m->sender_type, $agentName),
+            'agent_name' => $agentName,
+            'agent_user_id' => $m->agent_user_id,
             'media_url' => $mediaUrl,
             'mime_type' => $m->mime_type,
             'file_name' => $m->file_name,
@@ -254,6 +163,6 @@ class MessageController extends Controller
 
     protected function authorizeView(Request $request, Conversation $conversation): void
     {
-        $this->authorizeConversationAccess($request->user(), $conversation);
+        $this->authorizeApiConversationAccess($request->user(), $conversation);
     }
 }

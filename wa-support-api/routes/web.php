@@ -15,20 +15,33 @@ Route::post('/webhook/whatsapp', [WhatsAppWebhookController::class, 'handle']);
 Route::get('/', function () {
     return auth()->check()
         ? redirect()->route('dashboard')
-        : view('welcome');
+        : redirect()->route('login');
 });
+
+// Smart open link (app App Link + web). Auth middleware stores intended URL for login.
+Route::get('/c/{conversation}', [MonitoringController::class, 'deepLink'])
+    ->middleware(['auth', 'verified'])
+    ->name('conversations.deep');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [MonitoringController::class, 'dashboard'])->name('dashboard');
     Route::get('/conversations', [MonitoringController::class, 'index'])->name('conversations.index');
+    Route::post('/conversations', [MonitoringController::class, 'store'])->name('conversations.store');
     Route::post('/conversations/search', [MonitoringController::class, 'search'])->name('conversations.search');
     Route::get('/conversations/{conversation}', [MonitoringController::class, 'show'])->name('conversations.show');
     Route::post('/conversations/{conversation}/send-text', [MonitoringController::class, 'sendText'])->name('conversations.send-text');
     Route::post('/conversations/{conversation}/send-media', [MonitoringController::class, 'sendMedia'])->name('conversations.send-media');
     Route::post('/conversations/{conversation}/send-template', [MonitoringController::class, 'sendTemplate'])->name('conversations.send-template');
+    Route::post('/conversations/{conversation}/send-smart-template', [MonitoringController::class, 'sendSmartTemplate'])
+        ->name('conversations.send-smart-template');
+    Route::post('/conversations/{conversation}/send-document-template', [MonitoringController::class, 'sendDocumentTemplate'])
+        ->name('conversations.send-document-template');
     Route::patch('/conversations/{conversation}/assign', [MonitoringController::class, 'assign'])
-        ->middleware('role:admin')
         ->name('conversations.assign');
+    Route::post('/conversations/{conversation}/archive', [MonitoringController::class, 'archive'])
+        ->name('conversations.archive');
+    Route::post('/conversations/{conversation}/unarchive', [MonitoringController::class, 'unarchive'])
+        ->name('conversations.unarchive');
 
     Route::middleware('role:admin')->group(function () {
         Route::get('/users', [UserController::class, 'index'])->name('users.index');

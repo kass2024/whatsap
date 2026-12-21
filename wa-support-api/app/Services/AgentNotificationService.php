@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\UserRole;
 use App\Models\Conversation;
-use App\Models\DeviceFcmToken;
 use App\Models\User;
 use Illuminate\Support\Facades\Log;
 
@@ -16,14 +15,18 @@ class AgentNotificationService
 
     public function notifyNewCustomerMessage(Conversation $conversation, string $preview): void
     {
+        // Do not push archived threads to the app (web archive stays web-only until inbound reopens).
+        if ($conversation->isArchived()) {
+            return;
+        }
+
         $adminOnly = app(AdminOnlyPhoneService::class);
         $restricted = $adminOnly->isRestricted($conversation->phone);
+        // Only tokens saved on a logged-in account are used, so each device is notified
+        // according to that account: admins for every chat, other staff only for chats assigned to them.
+        // Devices registered without login via /api/push/register-device are not tied to an account
+        // and would otherwise receive previews of chats that are not assigned to their user.
         $tokens = $this->tokensForConversation($conversation);
-        // Devices registered via POST /api/push/register-device (no login). Omit for admin-only lines.
-        if (! $restricted) {
-            $guest = DeviceFcmToken::query()->pluck('fcm_token')->filter()->all();
-            $tokens = array_values(array_unique(array_filter([...$tokens, ...$guest])));
-        }
 
         $eligibleUsers = User::query()
             ->whereNotNull('fcm_token')
@@ -78,21 +81,33 @@ class AgentNotificationService
         );
     }
 
-    public function notifyConversationAssigned(Conversation $conversation, User $agent): void
+    public function notifyConversationAssigned(Conversation $conversation, User $agent, ?string $reason = null): void
     {
-        if (! $agent->fcm_token) {
-            return;
+        $customer = trim((string) ($conversation->customer_name ?? ''));
+        if ($customer === '') {
+            $customer = 'a student';
+        }
+        $openUrl = rtrim((string) config('app.url'), '/').'/c/'.$conversation->id;
+        $title = 'Student assigned to you';
+        $body = 'Parrot Canada has assigned student '.$customer.' to you. Please assist him accordingly. Open WA Support app or: '.$openUrl;
+        $reason = is_string($reason) ? trim($reason) : '';
+        if ($reason !== '') {
+            $body .= ' Reason: '.mb_substr($reason, 0, 120);
         }
 
-        $this->fcm->sendToToken(
-            $agent->fcm_token,
-            'Conversation assigned',
-            'You were assigned: '.$conversation->phone,
-            [
-                'type' => 'assigned',
-                'conversation_id' => (string) $conversation->id,
-            ]
-        );
+        if ($agent->fcm_token) {
+            $this->fcm->sendToToken(
+                $agent->fcm_token,
+                $title,
+                $body,
+                [
+                    'type' => 'transferred',
+                    'conversation_id' => (string) $conversation->id,
+                    'transfer_reason' => $reason,
+                    'open_url' => $openUrl,
+                ]
+            );
+        }
     }
 
     /**
@@ -103,20 +118,33 @@ class AgentNotificationService
         $q = User::query()->whereNotNull('fcm_token');
 
         if (app(AdminOnlyPhoneService::class)->isRestricted($conversation->phone)) {
-            $q->where('role', UserRole::Admin);
-
-            return $q->pluck('fcm_token')->filter()->unique()->values()->all();
+            return User::query()
+                ->whereNotNull('fcm_token')
+                ->get()
+                ->filter(fn (User $u) => $u->isAdmin() || $u->isMisSuperadmin())
+                ->pluck('fcm_token')
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
         }
 
-        if ($conversation->assigned_to) {
-            $q->where(function ($w) use ($conversation) {
-                $w->where('id', $conversation->assigned_to)
-                    ->orWhere('role', UserRole::Admin);
-            });
-        } else {
-            $q->whereIn('role', [UserRole::Agent, UserRole::Admin]);
-        }
+        // Admins receive every chat. Other staff receive only chats assigned to them.
+        return User::query()
+            ->whereNotNull('fcm_token')
+            ->get()
+            ->filter(function (User $u) use ($conversation) {
+                if ($u->canAccessTransferredChats()) {
+                    return true;
+                }
 
-        return $q->pluck('fcm_token')->filter()->unique()->values()->all();
+                return $conversation->assigned_to !== null
+                    && (int) $u->id === (int) $conversation->assigned_to;
+            })
+            ->pluck('fcm_token')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
     }
 }

@@ -215,6 +215,10 @@ class WhatsAppInboundService
                 $conversation->save();
             }
 
+            // New inbound message returns archived chats to the active inbox.
+            if ((string) ($conversation->status ?? '') === 'archived') {
+                $conversation->status = 'open';
+            }
             $conversation->last_customer_message_at = now();
             $conversation->last_message_at = now();
 
