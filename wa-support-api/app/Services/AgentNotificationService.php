@@ -121,7 +121,14 @@ class AgentNotificationService
             return User::query()
                 ->whereNotNull('fcm_token')
                 ->get()
-                ->filter(fn (User $u) => $u->isAdmin() || $u->isMisSuperadmin())
+                ->filter(function (User $u) use ($conversation) {
+                    if ($u->canAccessAdminOnlyPhones()) {
+                        return true;
+                    }
+
+                    return $conversation->assigned_to !== null
+                        && (int) $u->id === (int) $conversation->assigned_to;
+                })
                 ->pluck('fcm_token')
                 ->filter()
                 ->unique()
@@ -129,7 +136,7 @@ class AgentNotificationService
                 ->all();
         }
 
-        // Admins receive every chat. Other staff receive only chats assigned to them.
+        // Admins receive every chat. The secretary and other staff receive only chats assigned to them.
         return User::query()
             ->whereNotNull('fcm_token')
             ->get()

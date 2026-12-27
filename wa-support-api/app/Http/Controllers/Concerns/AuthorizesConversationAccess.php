@@ -9,14 +9,17 @@ use App\Services\AdminOnlyPhoneService;
 trait AuthorizesConversationAccess
 {
     /**
-     * Admins (WA admin and MIS HQ leadership) see every chat.
-     * Other staff see only chats assigned to them, including chats that are still unassigned.
-     * Admin-only customer phones remain restricted to WA admins / MIS superadmins.
+     * Admins (WA admin and MIS HQ leadership, except the secretary) see every chat.
+     * The secretary and other staff see only chats assigned to them.
+     * Admin-only customer phones remain restricted to users who can see every chat,
+     * unless that admin-only chat is assigned to the current user.
      */
     protected function authorizeConversationAccess(User $user, Conversation $conversation): void
     {
         $adminOnly = app(AdminOnlyPhoneService::class)->isRestricted($conversation->phone);
-        if ($adminOnly && ! $user->isAdmin() && ! $user->isMisSuperadmin()) {
+        $assignedToUser = $conversation->assigned_to !== null
+            && (int) $conversation->assigned_to === (int) $user->id;
+        if ($adminOnly && ! $user->canAccessAdminOnlyPhones() && ! $assignedToUser) {
             abort(403, 'This conversation is restricted.');
         }
 

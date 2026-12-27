@@ -9,8 +9,9 @@ import 'package:permission_handler/permission_handler.dart';
 import '../firebase_options.dart';
 import 'notification_navigation.dart';
 
-const _androidChannelId = 'wa_support_alerts';
+const _androidChannelId = 'wa_support_alerts_v2';
 const _androidChannelName = 'Support alerts';
+final Int64List _vibrationPattern = Int64List.fromList([0, 250, 120, 250, 120, 400]);
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -83,14 +84,16 @@ Future<void> setupPushNotifications(
     final androidPlugin = _local.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     await androidPlugin?.createNotificationChannel(
-      const AndroidNotificationChannel(
+      AndroidNotificationChannel(
         _androidChannelId,
         _androidChannelName,
         description: 'New customer WhatsApp messages',
-        importance: Importance.high,
+        importance: Importance.max,
         playSound: true,
         enableVibration: true,
         showBadge: true,
+        // Short-long-short pattern so staff feel the alert even on silent-ish profiles.
+        vibrationPattern: _vibrationPattern,
       ),
     );
     await androidPlugin?.requestNotificationsPermission();
@@ -107,19 +110,25 @@ Future<void> setupPushNotifications(
             m.hashCode,
             title,
             body,
-            const NotificationDetails(
+            NotificationDetails(
               android: AndroidNotificationDetails(
                 _androidChannelId,
                 _androidChannelName,
                 channelShowBadge: true,
-                importance: Importance.high,
-                priority: Priority.high,
+                importance: Importance.max,
+                priority: Priority.max,
                 playSound: true,
                 enableVibration: true,
+                vibrationPattern: _vibrationPattern,
                 visibility: NotificationVisibility.public,
                 category: AndroidNotificationCategory.message,
+                ticker: 'New WhatsApp message',
               ),
-              iOS: DarwinNotificationDetails(presentSound: true),
+              iOS: const DarwinNotificationDetails(
+                presentAlert: true,
+                presentBadge: true,
+                presentSound: true,
+              ),
             ),
             payload: m.data['conversation_id']?.toString(),
           );

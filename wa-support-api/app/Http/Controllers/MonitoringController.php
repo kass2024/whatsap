@@ -568,15 +568,18 @@ class MonitoringController extends Controller
         $user = auth()->user();
         $q = Conversation::query();
 
-        // Admins see every chat. Other staff see only chats assigned to them.
+        // Admins see every chat. The secretary and other staff see only chats assigned to them.
         if (! $user->canAccessTransferredChats()) {
             $q->where('assigned_to', $user->id);
         }
 
-        if (! $user->isAdmin() && ! $user->isMisSuperadmin()) {
+        if (! $user->canAccessAdminOnlyPhones()) {
             $restricted = $this->adminOnlyPhones->restrictedPhoneList();
             if ($restricted !== []) {
-                $q->whereNotIn('phone', $restricted);
+                $q->where(function ($w) use ($restricted, $user) {
+                    $w->whereNotIn('phone', $restricted)
+                        ->orWhere('assigned_to', $user->id);
+                });
             }
         }
 

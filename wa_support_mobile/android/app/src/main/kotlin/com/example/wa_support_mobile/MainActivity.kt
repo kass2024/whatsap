@@ -18,6 +18,10 @@ class MainActivity : FlutterActivity() {
             return
         }
         val nm = getSystemService(NotificationManager::class.java) ?: return
+        // Recreate channel settings for vibration (Android ignores updates to existing channel
+        // importance; deleting + recreating keeps vibration pattern current for new installs / upgrades).
+        // Prefer a new channel id on upgrades — Android won't update vibration on an existing channel.
+        nm.deleteNotificationChannel("wa_support_alerts")
         val ch = NotificationChannel(
             CHANNEL_ID,
             "Support alerts",
@@ -25,12 +29,14 @@ class MainActivity : FlutterActivity() {
         ).apply {
             description = "New customer WhatsApp messages"
             enableVibration(true)
+            vibrationPattern = longArrayOf(0, 250, 120, 250, 120, 400)
+            enableLights(true)
             setShowBadge(true)
         }
         nm.createNotificationChannel(ch)
     }
 
     companion object {
-        private const val CHANNEL_ID = "wa_support_alerts"
+        private const val CHANNEL_ID = "wa_support_alerts_v2"
     }
 }

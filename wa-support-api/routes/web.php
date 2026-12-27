@@ -9,6 +9,12 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/up', fn () => response()->noContent(200));
 
+// Chat attachments for the web inbox and the Android app.
+// Serves /storage/wa-media/... even when the public/storage symlink is absent.
+Route::get('/storage/wa-media/{path}', [\App\Http\Controllers\MediaFileController::class, 'show'])
+    ->where('path', '.*')
+    ->name('media.show');
+
 Route::get('/webhook/whatsapp', [WhatsAppWebhookController::class, 'verify']);
 Route::post('/webhook/whatsapp', [WhatsAppWebhookController::class, 'handle']);
 

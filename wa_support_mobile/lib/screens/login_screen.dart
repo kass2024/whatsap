@@ -81,7 +81,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             fontWeight: FontWeight.w500,
                           ),
                           decoration: InputDecoration(
-                            hintText: 'Enter email',
+                            hintText: 'HQ email or username',
                             prefixIcon: Icon(
                               Icons.alternate_email_rounded,
                               color: AppColors.muted,
@@ -105,7 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             fontWeight: FontWeight.w500,
                           ),
                           decoration: InputDecoration(
-                            hintText: 'Enter password',
+                            hintText: 'HQ password',
                             prefixIcon: Icon(
                               Icons.lock_outline_rounded,
                               color: AppColors.muted,

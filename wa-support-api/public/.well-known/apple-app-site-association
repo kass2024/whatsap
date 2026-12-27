@@ -1,0 +1,22 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": [
+          "TEAMID.site.parrotcanada.wasupport"
+        ],
+        "components": [
+          {
+            "/": "/c/*",
+            "comment": "Open a conversation in Parrot Support"
+          },
+          {
+            "/": "/pick-contact",
+            "comment": "Pick a contact in Parrot Support and return to the web inbox"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -20,6 +20,12 @@ service-account*.json
 *.pem
 *.p12
 
+# Release binaries / build outputs
+releases/
+*.apk
+*.aab
+*.ipa
+
 # OS / logs
 .DS_Store
 Thumbs.db

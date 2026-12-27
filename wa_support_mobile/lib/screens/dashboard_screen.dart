@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../config/app_colors.dart';
 import '../models/conversation.dart';
 import '../providers/app_state.dart';
+import '../utils/conversation_sort.dart';
+import '../utils/message_time.dart';
 import 'chat_detail_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -40,7 +42,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     try {
       final list = await context.read<AppState>().chat.fetchConversations();
       if (mounted) {
-        setState(() => _items = list);
+        setState(() => _items = sortConversationsRecent(list));
       }
     } catch (e) {
       if (mounted) {
@@ -342,9 +344,7 @@ class _RecentPanel extends StatelessWidget {
                 final title = c.customerName?.isNotEmpty == true
                     ? c.customerName!
                     : '+${c.phone}';
-                final time = c.lastMessageAt != null
-                    ? dateFmt.format(c.lastMessageAt!.toLocal())
-                    : '';
+                final stamp = MessageTimeLabel.from(c.lastMessageAt);
                 final admin = context.watch<AppState>().user?.role == 'admin';
                 return ListTile(
                   onTap: () => onTap(c),
@@ -356,8 +356,27 @@ class _RecentPanel extends StatelessWidget {
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                       ),
+                      if (c.isEmergency)
+                        Container(
+                          margin: const EdgeInsets.only(left: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEE2E2),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFFFECACA)),
+                          ),
+                          child: const Text(
+                            'EMERGENCY',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFFB91C1C),
+                            ),
+                          ),
+                        ),
                       if (admin && c.isAdminOnly)
                         Container(
+                          margin: const EdgeInsets.only(left: 4),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
                             vertical: 2,
@@ -378,19 +397,45 @@ class _RecentPanel extends StatelessWidget {
                         ),
                     ],
                   ),
-                  subtitle: Text(
-                    c.lastMessagePreview ?? '—',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        c.lastMessagePreview ?? '—',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (c.isTransferred)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            c.transferredLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF4338CA),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
+                  isThreeLine: c.isTransferred,
                   trailing: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(
-                        time,
-                        style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                      ),
+                      if (stamp != null) ...[
+                        Text(
+                          stamp.primary,
+                          style: const TextStyle(fontSize: 10, color: AppColors.muted, fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          stamp.relative,
+                          style: const TextStyle(fontSize: 10, color: AppColors.green),
+                        ),
+                      ],
                       if (c.unreadCount > 0)
                         Container(
                           margin: const EdgeInsets.only(top: 4),

@@ -1,7 +1,9 @@
 # Dart / Flutter
 .dart_tool/
 .packages
+.flutter-plugins-dependencies
 build/
+releases/
 **/Generated.xcconfig
 **/flutter_export_environment.sh
 **/Flutter.podspec

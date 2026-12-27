@@ -12,11 +12,13 @@ import 'firebase_options.dart';
 import 'providers/app_state.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
+import 'services/deep_link_service.dart';
 import 'services/push_notification_service.dart';
 import 'widgets/parrot_brand_logo.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(DeepLinkService.start());
 
   var firebaseOk = false;
   if (!DefaultFirebaseOptions.isConfigured) {

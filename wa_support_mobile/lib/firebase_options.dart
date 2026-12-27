@@ -52,20 +52,20 @@ class DefaultFirebaseOptions {
   );
 
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyDE6Bq4mPbDMo0VEsVz3mKfUoqdRQlBtMQ',
-    appId: '1:309472083581:ios:0000000000000000000000',
+    apiKey: 'AIzaSyAg1q4oqqRtbLG7_7LbDdOEMMMB7CU_tPg',
+    appId: '1:309472083581:ios:31b14aabe497ef581c7b14',
     messagingSenderId: '309472083581',
     projectId: 'parrotchatsupport',
     storageBucket: 'parrotchatsupport.firebasestorage.app',
-    iosBundleId: 'com.example.waSupportMobile',
+    iosBundleId: 'site.parrotcanada.wasupport',
   );
 
   static const FirebaseOptions macos = FirebaseOptions(
-    apiKey: 'AIzaSyDE6Bq4mPbDMo0VEsVz3mKfUoqdRQlBtMQ',
-    appId: '1:309472083581:ios:0000000000000000000000',
+    apiKey: 'AIzaSyAg1q4oqqRtbLG7_7LbDdOEMMMB7CU_tPg',
+    appId: '1:309472083581:ios:31b14aabe497ef581c7b14',
     messagingSenderId: '309472083581',
     projectId: 'parrotchatsupport',
     storageBucket: 'parrotchatsupport.firebasestorage.app',
-    iosBundleId: 'com.example.waSupportMobile',
+    iosBundleId: 'site.parrotcanada.wasupport',
   );
 }

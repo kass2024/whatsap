@@ -34,13 +34,24 @@ Set `APP_URL` to the same base URL devices can reach (e.g. `http://192.168.1.10:
 
 1. Install Flutter SDK and add to PATH.
 2. `cd wa_support_mobile`
-3. `flutter create .` (generates `android/`, `ios/`, etc. without overwriting `lib/`)
-4. `flutter pub get`
-5. Configure Firebase for Android/iOS (`google-services.json` / `GoogleService-Info.plist`) if you use FCM.
-6. Run with API base URL override, e.g.  
+3. `flutter pub get`
+4. Firebase: Android uses `android/app/google-services.json`; iOS uses
+   `ios/Runner/GoogleService-Info.plist` (both gitignored, see
+   `wa_support_mobile/tool/FIREBASE_SETUP.txt`).
+5. Run with API base URL override, e.g.  
    `flutter run --dart-define=API_BASE=http://192.168.1.10:8000/api`
 
 Android emulator uses `http://10.0.2.2:8000/api` by default in `lib/config/api_config.dart`. For HTTP (not HTTPS) on Android 9+, you may need a network security config allowing cleartext to your dev host.
+
+### iOS / App Store
+
+The iOS runner is committed (bundle ID `site.parrotcanada.wasupport`, iOS 15+,
+App Store icons, privacy manifest, push/associated-domain entitlements,
+Firebase iOS options). Release builds use the production API
+`https://whatsapp.parrotcanada.site/api`.
+
+See [`wa_support_mobile/ios/APP_STORE_DEPLOYMENT.md`](wa_support_mobile/ios/APP_STORE_DEPLOYMENT.md)
+for signing, APNs key upload, universal-link `TEAMID` setup, and IPA upload steps.
 
 ## Security
 

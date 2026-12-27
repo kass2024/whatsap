@@ -49,13 +49,16 @@ class LiveChatService
             });
 
         $user = auth()->user();
-        // Admins see every chat. Other staff see only chats assigned to them.
+        // Admins see every chat. The secretary and other staff see only chats assigned to them.
         if (! $user->canAccessTransferredChats()) {
             $query->where('assigned_to', $user->id);
 
             $restricted = app(AdminOnlyPhoneService::class)->restrictedPhoneList();
             if ($restricted !== []) {
-                $query->whereNotIn('phone', $restricted);
+                $query->where(function ($w) use ($restricted, $user) {
+                    $w->whereNotIn('phone', $restricted)
+                        ->orWhere('assigned_to', $user->id);
+                });
             }
         }
 

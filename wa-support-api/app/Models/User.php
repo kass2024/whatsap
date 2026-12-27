@@ -44,13 +44,22 @@ class User extends Authenticatable
     }
 
     /**
-     * MIS HQ superadmin (or director/secretary) — can access transferred chats.
+     * MIS HQ superadmin (or director/secretary).
      */
     public function isMisSuperadmin(): bool
     {
         $role = $this->normalizedMisRole();
 
         return in_array($role, ['superadmin', 'director', 'secretary'], true);
+    }
+
+    /**
+     * MIS secretary. The secretary account is stored with the WA admin role,
+     * but it only sees chats assigned to it.
+     */
+    public function isSecretary(): bool
+    {
+        return $this->normalizedMisRole() === 'secretary';
     }
 
     /**
@@ -70,12 +79,25 @@ class User extends Authenticatable
     }
 
     /**
-     * All chats: WA admin or MIS HQ leadership.
-     * Other staff only see chats assigned to them.
+     * All chats: WA admin or MIS HQ leadership, except the secretary.
+     * The secretary and other staff only see chats assigned to them.
      */
     public function canAccessTransferredChats(): bool
     {
+        if ($this->isSecretary()) {
+            return false;
+        }
+
         return $this->isAdmin() || $this->isMisSuperadmin();
+    }
+
+    /**
+     * Admin-only customer phones: admins and MIS HQ leadership, except the secretary.
+     * A secretary can still open an admin-only chat that is assigned to them.
+     */
+    public function canAccessAdminOnlyPhones(): bool
+    {
+        return $this->canAccessTransferredChats();
     }
 
     protected function normalizedMisRole(): string
