@@ -53,7 +53,20 @@ The iOS runner is generated and configured for bundle ID
    - Verify `https://whatsapp.parrotcanada.site/.well-known/apple-app-site-association`
      returns JSON with `Content-Type: application/json`.
 
-5. **Archive and upload**
+5. **Build and upload with Codemagic (no Mac required)**
+   - `codemagic.yaml` (workflow `ios-app-store`) builds the IPA, signs it with
+     the Apple Distribution certificate and the `IOS_APP_STORE` profile for
+     the bundle ID, and uploads it to App Store Connect / TestFlight.
+   - It needs a Codemagic environment variable group `ios_release` with the
+     secure variables `APP_STORE_CONNECT_ISSUER_ID`,
+     `APP_STORE_CONNECT_KEY_IDENTIFIER`, `APP_STORE_CONNECT_PRIVATE_KEY`
+     (contents of the `.p8` key), `CERTIFICATE_PRIVATE_KEY` (PEM private key
+     of the distribution certificate) and `GOOGLE_SERVICE_INFO_PLIST`
+     (base64 of `GoogleService-Info.plist`).
+   - The build number is `22 + Codemagic build number`, so every run uploads
+     a new build.
+
+6. **Archive and upload manually (alternative)**
    - `flutter build ipa --release` (or Product → Archive in Xcode), then upload
      with Transporter or Xcode Organizer.
    - Increment the build number in `wa_support_mobile/pubspec.yaml`
