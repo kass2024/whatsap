@@ -2,7 +2,7 @@
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
@@ -493,12 +493,12 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   }
 
   Future<void> _pickFile() async {
-    final r = await FilePicker.platform.pickFiles(type: FileType.any, withData: false);
-    if (r == null || r.files.single.path == null) {
+    final picked = await openFile();
+    if (picked == null) {
       return;
     }
     try {
-      final m = await _chat.sendMedia(_conv.id, File(r.files.single.path!));
+      final m = await _chat.sendMedia(_conv.id, File(picked.path));
       setState(() {
         _messages = _mergeMessagesById(_messages, [m]);
         if (m.id > _maxId) {
@@ -622,16 +622,30 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   }
 
   Future<void> _sendDocumentTemplate() async {
-    final r = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv'],
-      withData: false,
+    final picked = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: 'Documents',
+          extensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv'],
+          uniformTypeIdentifiers: [
+            'com.adobe.pdf',
+            'com.microsoft.word.doc',
+            'org.openxmlformats.wordprocessingml.document',
+            'com.microsoft.excel.xls',
+            'org.openxmlformats.spreadsheetml.sheet',
+            'com.microsoft.powerpoint.ppt',
+            'org.openxmlformats.presentationml.presentation',
+            'public.plain-text',
+            'public.comma-separated-values-text',
+          ],
+        ),
+      ],
     );
-    if (r == null || r.files.single.path == null) {
+    if (picked == null) {
       return;
     }
     try {
-      await _chat.sendTemplateDocument(_conv.id, File(r.files.single.path!));
+      await _chat.sendTemplateDocument(_conv.id, File(picked.path));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Document template sent to customer.')),
