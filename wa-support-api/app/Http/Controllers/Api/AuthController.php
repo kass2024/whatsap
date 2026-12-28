@@ -65,7 +65,10 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
-        $request->user()?->currentAccessToken()?->delete();
+        $user = $request->user();
+        // Stop pushing this account's chats to a device that has signed out.
+        $user?->forceFill(['fcm_token' => null])->save();
+        $user?->currentAccessToken()?->delete();
 
         return response()->json(['ok' => true]);
     }

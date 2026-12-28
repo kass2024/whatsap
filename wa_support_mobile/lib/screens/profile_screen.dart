@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-import '../config/api_config.dart';
 import '../config/app_colors.dart';
 import '../providers/app_state.dart';
 
@@ -55,11 +55,13 @@ class ProfileScreen extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       u.email,
-                      style: const TextStyle(color: AppColors.muted, fontSize: 14),
+                      style:
+                          const TextStyle(color: AppColors.muted, fontSize: 14),
                     ),
                     const SizedBox(height: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
                         color: AppColors.pageBg,
                         borderRadius: BorderRadius.circular(8),
@@ -82,53 +84,47 @@ class ProfileScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
+        Material(
+          color: Colors.white,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.border),
+            side: const BorderSide(color: AppColors.border),
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.cloud_outlined, size: 20, color: AppColors.green.withValues(alpha: 0.85)),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'API server',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                      color: AppColors.text,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              SelectableText(
-                ApiConfig.baseUrl,
-                style: const TextStyle(
-                  color: AppColors.muted,
-                  fontSize: 13,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Host: ${ApiConfig.displayHost}',
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-              ),
+              _link(Icons.privacy_tip_outlined, 'Privacy Policy', 'privacy'),
+              const Divider(height: 1),
+              _link(Icons.help_outline, 'Support', 'support'),
             ],
           ),
         ),
         const SizedBox(height: 24),
-        const Text(
-          'Push notifications use Firebase Cloud Messaging. Ensure the app is registered in your Firebase project and `google-services.json` / `GoogleService-Info.plist` are in place.',
-          style: TextStyle(color: AppColors.muted, fontSize: 13, height: 1.4),
+        OutlinedButton.icon(
+          onPressed: () => context.read<AppState>().logout(),
+          icon: const Icon(Icons.logout),
+          label: const Text('Log out'),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
+            foregroundColor: AppColors.text,
+            side: const BorderSide(color: AppColors.border),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
         ),
       ],
+    );
+  }
+
+  Widget _link(IconData icon, String label, String page) {
+    return ListTile(
+      leading: Icon(icon, color: AppColors.green),
+      title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+      trailing: const Icon(Icons.open_in_new, size: 18),
+      onTap: () => launchUrl(
+        Uri.parse('https://whatsapp.parrotcanada.site/'),
+        mode: LaunchMode.externalApplication,
+      ),
     );
   }
 }

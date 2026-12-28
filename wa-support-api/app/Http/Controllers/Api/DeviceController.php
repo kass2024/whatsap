@@ -14,6 +14,12 @@ class DeviceController extends Controller
             'fcm_token' => ['required', 'string', 'max:4096'],
         ]);
 
+        // A device token belongs to the account currently signed in on that device.
+        \App\Models\User::query()
+            ->where('fcm_token', $data['fcm_token'])
+            ->whereKeyNot($request->user()->getKey())
+            ->update(['fcm_token' => null]);
+
         $request->user()->update(['fcm_token' => $data['fcm_token']]);
 
         Log::channel('fcm')->info('FCM device token stored', [

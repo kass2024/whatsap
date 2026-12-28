@@ -27,7 +27,7 @@ class EnsureAppReviewAccount extends Command
         $user = User::query()->updateOrCreate(
             ['email' => 'appreview@parrotcanada.site'],
             [
-                'name' => 'App Review',
+                'name' => 'Support Agent',
                 'password' => Hash::make($password),
                 'role' => UserRole::Agent,
                 'email_verified_at' => now(),
@@ -51,7 +51,7 @@ class EnsureAppReviewAccount extends Command
                 'customer_name' => 'Demo Applicant',
                 'messages' => [
                     ['sender_type' => 'customer', 'content' => 'Please confirm which documents I should prepare.'],
-                    ['sender_type' => 'agent', 'content' => 'Please prepare your passport bio page and the latest school letter. This is sample review data only.'],
+                    ['sender_type' => 'agent', 'content' => 'Please prepare your passport bio page and the latest school letter.'],
                 ],
             ],
         ];

@@ -62,6 +62,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final open = _items.where((c) => c.status == 'open').length;
     final unread = _items.fold<int>(0, (a, c) => a + c.unreadCount);
     final adminOnly = admin ? _items.where((c) => c.isAdminOnly).length : 0;
+    final now = DateTime.now();
+    final activeToday = _items.where((c) {
+      final at = c.lastMessageAt?.toLocal();
+      return at != null && DateUtils.isSameDay(at, now);
+    }).length;
 
     final df = DateFormat.MMMd().add_Hm();
 
@@ -136,10 +141,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 hint: 'Restricted list (drawer)',
                               )
                             else
-                              const _KpiCard(
-                                label: 'Messages today',
-                                value: '—',
-                                hint: 'See web dashboard',
+                              _KpiCard(
+                                label: 'Active today',
+                                value: '$activeToday',
+                                hint: 'Chats with messages today',
                               ),
                           ],
                         );
@@ -318,7 +323,7 @@ class _RecentPanel extends StatelessWidget {
                 ),
                 TextButton(
                   onPressed: onOpenInbox,
-                  child: const Text('Inbox →'),
+                  child: const Text('View all'),
                 ),
               ],
             ),

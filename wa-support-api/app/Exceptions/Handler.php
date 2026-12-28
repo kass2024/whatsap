@@ -53,6 +53,14 @@ class Handler extends ExceptionHandler
                 return null; // Laravel already returns {message, errors}
             }
 
+            if ($e instanceof \Illuminate\Auth\AuthenticationException) {
+                return response()->json(['message' => 'Please sign in again.'], 401);
+            }
+
+            if ($e instanceof \Illuminate\Auth\Access\AuthorizationException) {
+                return response()->json(['message' => 'You do not have access to this chat.'], 403);
+            }
+
             if ($e instanceof HttpExceptionInterface) {
                 $status = $e->getStatusCode();
                 $message = trim((string) $e->getMessage());
