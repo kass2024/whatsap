@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../branding/app_brand.dart';
 import '../config/api_config.dart';
@@ -165,7 +166,20 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                         ],
-                        const SizedBox(height: 28),
+                        const SizedBox(height: 20),
+                        TextButton(
+                          onPressed: () async {
+                            final uri = Uri.parse(
+                              'https://whatsapp.parrotcanada.site/privacy',
+                            );
+                            await launchUrl(
+                              uri,
+                              mode: LaunchMode.externalApplication,
+                            );
+                          },
+                          child: const Text('Privacy Policy'),
+                        ),
+                        const SizedBox(height: 8),
                         FilledButton(
                           onPressed: _busy ? null : _submit,
                           style: FilledButton.styleFrom(

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\LegalController;
 use App\Http\Controllers\MonitoringController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Settings\AdminPhoneSettingsController;
@@ -8,6 +9,10 @@ use App\Http\Controllers\WhatsAppWebhookController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/up', fn () => response()->noContent(200));
+
+Route::get('/privacy', [LegalController::class, 'privacy'])->name('legal.privacy');
+Route::get('/privacy-policy', fn () => redirect()->route('legal.privacy', [], 301));
+Route::get('/support', [LegalController::class, 'support'])->name('legal.support');
 
 // Chat attachments for the web inbox and the Android app.
 // Serves /storage/wa-media/... even when the public/storage symlink is absent.

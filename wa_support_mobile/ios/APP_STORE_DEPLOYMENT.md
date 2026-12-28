@@ -26,8 +26,10 @@ The iOS runner is generated and configured for bundle ID
      App Store Connect.
    - Enable **Push Notifications** and **Associated Domains** capabilities for
      the App ID.
-   - Set the app's privacy policy URL, support URL, screenshots, description,
-     age rating, and App Privacy answers in App Store Connect.
+   - Privacy policy URL: `https://whatsapp.parrotcanada.site/privacy`
+   - Support URL: `https://whatsapp.parrotcanada.site/support`
+   - Set screenshots, description, age rating, and App Privacy answers in
+     App Store Connect.
 
 2. **Signing**
    - On macOS: `cd wa_support_mobile && flutter pub get`
@@ -47,9 +49,9 @@ The iOS runner is generated and configured for bundle ID
      Project settings → Cloud Messaging.
 
 4. **Universal Links (optional; custom scheme works without it)**
-   - Replace `TEAMID` in
-     `wa-support-api/public/.well-known/apple-app-site-association` with your
-     Apple Team ID and deploy the Laravel app.
+   - The AASA file uses Team ID `9243JLUW3Q`. Deploy the Laravel app so
+     `https://whatsapp.parrotcanada.site/.well-known/apple-app-site-association`
+     serves that value.
    - Verify `https://whatsapp.parrotcanada.site/.well-known/apple-app-site-association`
      returns JSON with `Content-Type: application/json`.
 
