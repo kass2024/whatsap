@@ -594,7 +594,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         ? _conv.customerName!.trim()
         : 'Customer $_e164Phone';
     try {
-      final granted = await FlutterContacts.requestPermission(readonly: false);
+      final status = await FlutterContacts.permissions.request(PermissionType.readWrite);
+      final granted = status == PermissionStatus.granted || status == PermissionStatus.limited;
       if (!granted) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -604,10 +605,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         return;
       }
       final contact = Contact(
-        displayName: display,
-        phones: [Phone(_e164Phone, label: PhoneLabel.mobile)],
+        name: Name(first: display),
+        phones: [Phone(number: _e164Phone, label: const Label(PhoneLabel.mobile))],
       );
-      await contact.insert();
+      await FlutterContacts.create(contact);
       if (mounted) {
         HapticFeedback.mediumImpact();
         ScaffoldMessenger.of(context).showSnackBar(

@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:permission_handler/permission_handler.dart' hide PermissionStatus;
 
 class PickedPhoneContact {
   const PickedPhoneContact({required this.displayName, required this.phone});
@@ -13,9 +13,14 @@ class PickedPhoneContact {
 class AppContactPicker {
   AppContactPicker._();
 
+  static bool _allowed(PermissionStatus status) =>
+      status == PermissionStatus.granted || status == PermissionStatus.limited;
+
   static Future<bool> ensurePermission() async {
     // flutter_contacts owns the ContactsContract permission flow.
-    var granted = await FlutterContacts.requestPermission(readonly: true);
+    var granted = _allowed(
+      await FlutterContacts.permissions.request(PermissionType.read),
+    );
     if (granted) {
       return true;
     }
@@ -23,7 +28,9 @@ class AppContactPicker {
     // Also ask via permission_handler (some OEMs ignore one path).
     final status = await Permission.contacts.request();
     if (status.isGranted) {
-      granted = await FlutterContacts.requestPermission(readonly: true);
+      granted = _allowed(
+        await FlutterContacts.permissions.request(PermissionType.read),
+      );
       if (granted) {
         return true;
       }
@@ -32,7 +39,7 @@ class AppContactPicker {
     if (status.isPermanentlyDenied || status.isRestricted) {
       await openAppSettings();
     }
-    return FlutterContacts.requestPermission(readonly: true);
+    return _allowed(await FlutterContacts.permissions.request(PermissionType.read));
   }
 
   /// Opens the system contact picker (most reliable). Falls back to full list.
@@ -43,28 +50,30 @@ class AppContactPicker {
     }
 
     try {
-      final picked = await FlutterContacts.openExternalPick();
+      final picked = await FlutterContacts.native.showPicker(
+        properties: {ContactProperty.phone, ContactProperty.name},
+      );
       if (picked != null) {
-        final full = await FlutterContacts.getContact(
-          picked.id,
-          withProperties: true,
-          withThumbnail: false,
-          withPhoto: false,
-        );
+        final id = picked.id;
+        final full = id == null
+            ? picked
+            : await FlutterContacts.get(
+                id,
+                properties: {ContactProperty.phone, ContactProperty.name},
+              );
         final contact = full ?? picked;
         final phone = _firstPhone(contact);
         if (phone != null) {
+          final name = (contact.displayName ?? '').trim();
           return PickedPhoneContact(
-            displayName: contact.displayName.trim().isEmpty
-                ? phone
-                : contact.displayName.trim(),
+            displayName: name.isEmpty ? phone : name,
             phone: phone,
           );
         }
       }
     } catch (e) {
       if (kDebugMode) {
-        debugPrint('openExternalPick failed: $e');
+        debugPrint('showPicker failed: $e');
       }
     }
 
@@ -81,11 +90,8 @@ class AppContactPicker {
       throw StateError('Contacts permission is required. Enable it in Settings.');
     }
 
-    final raw = await FlutterContacts.getContacts(
-      withProperties: true,
-      withThumbnail: false,
-      withPhoto: false,
-      sorted: true,
+    final raw = await FlutterContacts.getAll(
+      properties: {ContactProperty.phone, ContactProperty.name},
     );
 
     final out = <PickedPhoneContact>[];
@@ -94,13 +100,15 @@ class AppContactPicker {
       if (phone == null) {
         continue;
       }
+      final name = (c.displayName ?? '').trim();
       out.add(
         PickedPhoneContact(
-          displayName: c.displayName.trim().isEmpty ? phone : c.displayName.trim(),
+          displayName: name.isEmpty ? phone : name,
           phone: phone,
         ),
       );
     }
+    out.sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
     return out;
   }
 
